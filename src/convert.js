@@ -1,0 +1,243 @@
+import FitParser from "fit-file-parser";
+
+const RECORD_COLUMNS = [
+  ["timestamp", "timestamp"],
+  ["elapsed_time", "elapsed_time_s"],
+  ["timer_time", "timer_time_s"],
+  ["position_lat", "latitude"],
+  ["position_long", "longitude"],
+  ["distance", "distance_m"],
+  ["speed", "speed_kmh"],
+  ["pace_min_per_km", "pace_min_per_km"],
+  ["enhanced_altitude", "enhanced_altitude_m"],
+  ["altitude", "altitude_m"],
+  ["heart_rate", "heart_rate_bpm"],
+  ["cadence", "cadence"],
+  ["power", "power_w"],
+  ["temperature", "temperature_c"],
+  ["gps_accuracy", "gps_accuracy_m"],
+  ["vertical_oscillation", "vertical_oscillation_mm"],
+  ["vertical_ratio", "vertical_ratio_pct"],
+  ["stance_time", "stance_time_ms"],
+  ["step_length", "step_length_mm"],
+];
+
+const LAP_COLUMNS = [
+  ["start_time", "start_time"],
+  ["timestamp", "timestamp"],
+  ["sport", "sport"],
+  ["total_elapsed_time", "elapsed_time_s"],
+  ["total_timer_time", "timer_time_s"],
+  ["total_distance", "distance_m"],
+  ["avg_speed", "avg_speed_kmh"],
+  ["max_speed", "max_speed_kmh"],
+  ["avg_heart_rate", "avg_heart_rate_bpm"],
+  ["max_heart_rate", "max_heart_rate_bpm"],
+  ["min_heart_rate", "min_heart_rate_bpm"],
+  ["avg_cadence", "avg_cadence"],
+  ["max_cadence", "max_cadence"],
+  ["avg_power", "avg_power_w"],
+  ["total_ascent", "ascent_m"],
+  ["total_descent", "descent_m"],
+  ["total_calories", "calories"],
+  ["lap_trigger", "lap_trigger"],
+];
+
+const SESSION_COLUMNS = [
+  ["sport", "sport"],
+  ["sub_sport", "sub_sport"],
+  ["start_time", "start_time"],
+  ["timestamp", "timestamp"],
+  ["total_elapsed_time", "elapsed_time_s"],
+  ["total_timer_time", "timer_time_s"],
+  ["total_distance", "distance_m"],
+  ["avg_speed", "avg_speed_kmh"],
+  ["max_speed", "max_speed_kmh"],
+  ["avg_heart_rate", "avg_heart_rate_bpm"],
+  ["max_heart_rate", "max_heart_rate_bpm"],
+  ["min_heart_rate", "min_heart_rate_bpm"],
+  ["avg_cadence", "avg_cadence"],
+  ["avg_power", "avg_power_w"],
+  ["total_ascent", "ascent_m"],
+  ["total_descent", "descent_m"],
+  ["total_calories", "calories"],
+  ["total_cycles", "cycles"],
+];
+
+export async function convertFit(arrayBuffer, options = {}) {
+  const timeZone = options.timeZone ?? "local";
+  const parser = new FitParser({
+    force: true,
+    mode: "list",
+    speedUnit: "km/h",
+    lengthUnit: "m",
+    temperatureUnit: "celsius",
+    elapsedRecordField: true,
+  });
+
+  const data = await parser.parseAsync(arrayBuffer);
+  const records = (data.records ?? []).map((record) =>
+    normalizeRow(withPace(record), RECORD_COLUMNS, timeZone),
+  );
+  const laps = (data.laps ?? []).map((lap) =>
+    normalizeRow(lap, LAP_COLUMNS, timeZone),
+  );
+  const sessions = (data.sessions ?? []).map((session) =>
+    normalizeRow(session, SESSION_COLUMNS, timeZone),
+  );
+
+  return {
+    manufacturer: data.file_ids?.[0]?.manufacturer ?? "",
+    product: data.file_ids?.[0]?.product_name ?? data.file_ids?.[0]?.product ?? "",
+    sport: sessions[0]?.sport ?? records[0]?.activity_type ?? "",
+    records: {
+      columns: collectColumns(records, RECORD_COLUMNS),
+      rows: records,
+    },
+    laps: {
+      columns: collectColumns(laps, LAP_COLUMNS),
+      rows: laps,
+    },
+    sessions: {
+      columns: collectColumns(sessions, SESSION_COLUMNS),
+      rows: sessions,
+    },
+    summary: buildSummary(sessions[0], records, data),
+  };
+}
+
+export function baseName(filename) {
+  return filename.replace(/\.fit$/i, "");
+}
+
+function withPace(record) {
+  const speed = Number(record.speed);
+  if (!Number.isFinite(speed) || speed <= 0) return record;
+  return { ...record, pace_min_per_km: round(60 / speed, 3) };
+}
+
+function normalizeRow(source, preferred, timeZone) {
+  const row = {};
+  const used = new Set();
+
+  for (const [from, to] of preferred) {
+    if (source[from] === undefined) continue;
+    row[to] = normalizeValue(source[from], timeZone);
+    used.add(from);
+  }
+
+  for (const [key, value] of Object.entries(source)) {
+    if (used.has(key) || value === undefined) continue;
+    row[sanitizeKey(key)] = normalizeValue(value, timeZone);
+  }
+
+  return row;
+}
+
+function collectColumns(rows, preferred) {
+  const columns = [];
+  const seen = new Set();
+
+  for (const [, to] of preferred) {
+    if (rows.some((row) => row[to] !== undefined && row[to] !== "")) {
+      columns.push(to);
+      seen.add(to);
+    }
+  }
+
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      if (!seen.has(key)) {
+        columns.push(key);
+        seen.add(key);
+      }
+    }
+  }
+
+  return columns;
+}
+
+function normalizeValue(value, timeZone) {
+  if (value instanceof Date) return formatTimestamp(value, timeZone);
+  if (typeof value === "number") return Number.isFinite(value) ? round(value, 6) : "";
+  if (typeof value === "string" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => normalizeValue(item, timeZone)).join(";");
+  }
+  if (value && typeof value === "object") {
+    if ("value" in value && (typeof value.value !== "object" || value.value == null)) {
+      return normalizeValue(value.value, timeZone);
+    }
+    return JSON.stringify(value);
+  }
+  return value == null ? "" : String(value);
+}
+
+function formatTimestamp(date, timeZone) {
+  if (Number.isNaN(date.getTime())) return "";
+  if (timeZone === "utc") return date.toISOString();
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timeZone === "local" ? undefined : timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+
+  const get = (type) => parts.find((part) => part.type === type)?.value ?? "00";
+  const offset = formatOffset(date, timeZone);
+  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}:${get("second")}${offset}`;
+}
+
+function formatOffset(date, timeZone) {
+  if (timeZone === "local" || !timeZone) {
+    const minutes = -date.getTimezoneOffset();
+    return offsetFromMinutes(minutes);
+  }
+
+  const utc = new Date(date.toLocaleString("en-US", { timeZone: "UTC" }));
+  const zoned = new Date(date.toLocaleString("en-US", { timeZone }));
+  return offsetFromMinutes(Math.round((zoned - utc) / 60000));
+}
+
+function offsetFromMinutes(total) {
+  const sign = total >= 0 ? "+" : "-";
+  const abs = Math.abs(total);
+  const hours = String(Math.floor(abs / 60)).padStart(2, "0");
+  const minutes = String(abs % 60).padStart(2, "0");
+  return `${sign}${hours}:${minutes}`;
+}
+
+function sanitizeKey(key) {
+  return String(key).trim().replaceAll(/\s+/g, "_");
+}
+
+function round(value, digits) {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+function buildSummary(session, records, data) {
+  const first = records[0] ?? {};
+  const last = records[records.length - 1] ?? {};
+  return {
+    sport: session?.sport ?? "",
+    start: session?.start_time ?? first.timestamp ?? "",
+    end: session?.timestamp ?? last.timestamp ?? "",
+    distance_m: session?.distance_m ?? last.distance_m ?? "",
+    elapsed_time_s: session?.elapsed_time_s ?? last.elapsed_time_s ?? "",
+    timer_time_s: session?.timer_time_s ?? last.timer_time_s ?? "",
+    ascent_m: session?.ascent_m ?? "",
+    descent_m: session?.descent_m ?? "",
+    avg_heart_rate_bpm: session?.avg_heart_rate_bpm ?? "",
+    calories: session?.calories ?? "",
+    records: records.length,
+    laps: data.laps?.length ?? 0,
+    manufacturer: data.file_ids?.[0]?.manufacturer ?? "",
+    product: data.file_ids?.[0]?.product_name ?? "",
+  };
+}

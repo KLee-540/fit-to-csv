@@ -1,0 +1,6 @@
+{
+  "name": "fit-to-csv",
+  "private": true,
+  "type": "module",
+  "description": "Convert FIT activity files to CSV"
+}

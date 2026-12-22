@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FIT to CSV</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">Activity files</p>
+        <h1>FIT to CSV</h1>
+        <p class="lede">
+          Convert Garmin, COROS, Strava, Apple Watch, and other FIT activity
+          files into spreadsheet-ready CSV. Files stay on this computer.
+        </p>
+      </header>
+
+      <section class="panel">
+        <div id="dropzone" class="dropzone">
+          <input id="file-input" type="file" accept=".fit,.FIT" multiple hidden />
+          <p class="drop-title">Drop .fit files here</p>
+          <p class="drop-copy">or choose files from your computer</p>
+          <button id="browse-btn" class="btn btn-primary" type="button">Choose FIT files</button>
+        </div>
+
+        <div class="toolbar">
+          <label>
+            Timestamps
+            <select id="timezone">
+              <option value="local" selected>Local time</option>
+              <option value="utc">UTC</option>
+            </select>
+          </label>
+          <button id="clear-btn" class="btn" type="button" hidden>Clear results</button>
+        </div>
+        <p id="status" class="status" role="status"></p>
+      </section>
+
+      <section id="results" class="results"></section>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,9 @@
+node_modules/
+vendor/
+output/
+publish/
+samples/
+*.fit
+*.FIT
+.DS_Store
+Thumbs.db
