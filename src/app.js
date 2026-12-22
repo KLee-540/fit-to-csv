@@ -119,13 +119,14 @@ function renderItem(item) {
   actions.append(
     downloadButton("Download records CSV", item, "records"),
     downloadButton("Download laps CSV", item, "laps"),
+    downloadButton("Download pauses CSV", item, "pauses"),
     downloadButton("Download summary CSV", item, "sessions"),
   );
   card.appendChild(actions);
 
   const tabs = document.createElement("div");
   tabs.className = "tabs";
-  for (const tab of ["records", "laps", "sessions"]) {
+  for (const tab of ["records", "laps", "pauses", "sessions"]) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = item.tab === tab ? "tab is-active" : "tab";
@@ -137,7 +138,7 @@ function renderItem(item) {
     tabs.appendChild(button);
   }
   card.appendChild(tabs);
-  card.appendChild(renderTable(item.result[item.tab]));
+  card.appendChild(renderTable(item.result[item.tab], item.tab));
   return card;
 }
 
@@ -155,12 +156,14 @@ function downloadButton(label, item, kind) {
   return button;
 }
 
-function renderTable(table) {
+function renderTable(table, tab) {
   const wrap = document.createElement("div");
   wrap.className = "table-wrap";
 
   if (table.rows.length === 0) {
-    wrap.innerHTML = `<p class="empty">No rows in this section.</p>`;
+    wrap.innerHTML = `<p class="empty">${
+      tab === "pauses" ? "No pauses in this activity." : "No rows in this section."
+    }</p>`;
     return wrap;
   }
 
@@ -196,12 +199,13 @@ function describe(item) {
     formatDistance(summary.distance_m),
     formatDuration(summary.timer_time_s || summary.elapsed_time_s),
     `${summary.records} points`,
+    summary.pauses ? `${summary.pauses} pause${summary.pauses === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
   return bits.join(" · ");
 }
 
 function tabLabel(tab, count) {
-  const names = { records: "Records", laps: "Laps", sessions: "Summary" };
+  const names = { records: "Records", laps: "Laps", pauses: "Pauses", sessions: "Summary" };
   return `${names[tab]} (${count})`;
 }
 

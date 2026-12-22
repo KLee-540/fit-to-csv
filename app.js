@@ -22229,6 +22229,7 @@
     ["timestamp", "timestamp"],
     ["elapsed_time", "elapsed_time_s"],
     ["timer_time", "timer_time_s"],
+    ["paused", "paused"],
     ["position_lat", "latitude"],
     ["position_long", "longitude"],
     ["distance", "distance_m"],
@@ -22266,6 +22267,13 @@
     ["total_calories", "calories"],
     ["lap_trigger", "lap_trigger"]
   ];
+  var PAUSE_COLUMNS = [
+    ["pause", "pause"],
+    ["start_time", "start_time"],
+    ["end_time", "end_time"],
+    ["duration_s", "duration_s"],
+    ["stop_type", "stop_type"]
+  ];
   var SESSION_COLUMNS = [
     ["sport", "sport"],
     ["sub_sport", "sub_sport"],
@@ -22273,6 +22281,8 @@
     ["timestamp", "timestamp"],
     ["total_elapsed_time", "elapsed_time_s"],
     ["total_timer_time", "timer_time_s"],
+    ["paused_time_s", "paused_time_s"],
+    ["pause_count", "pause_count"],
     ["total_distance", "distance_m"],
     ["avg_speed", "avg_speed_kmh"],
     ["max_speed", "max_speed_kmh"],
@@ -22297,14 +22307,33 @@
       elapsedRecordField: true
     });
     const data = await parser.parseAsync(arrayBuffer);
+    const pauseIntervals = extractPauses(data.events ?? []);
     const records = (data.records ?? []).map(
-      (record) => normalizeRow(withPace(record), RECORD_COLUMNS, timeZone)
+      (record) => normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone)
     );
     const laps = (data.laps ?? []).map(
       (lap) => normalizeRow(lap, LAP_COLUMNS, timeZone)
     );
+    const pauses = pauseIntervals.map(
+      (pause, index) => normalizeRow(
+        {
+          pause: index + 1,
+          start_time: pause.start,
+          end_time: pause.end,
+          duration_s: pause.duration_s,
+          stop_type: pause.stop_type
+        },
+        PAUSE_COLUMNS,
+        timeZone
+      )
+    );
+    const pausedTime = pausedTimeSeconds(pauseIntervals, data.sessions?.[0]);
     const sessions = (data.sessions ?? []).map(
-      (session) => normalizeRow(session, SESSION_COLUMNS, timeZone)
+      (session) => normalizeRow(
+        { ...session, pause_count: pauses.length, paused_time_s: pausedTime },
+        SESSION_COLUMNS,
+        timeZone
+      )
     );
     return {
       manufacturer: data.file_ids?.[0]?.manufacturer ?? "",
@@ -22318,11 +22347,15 @@
         columns: collectColumns(laps, LAP_COLUMNS),
         rows: laps
       },
+      pauses: {
+        columns: pauses.length > 0 ? collectColumns(pauses, PAUSE_COLUMNS) : PAUSE_COLUMNS.map(([, to]) => to),
+        rows: pauses
+      },
       sessions: {
         columns: collectColumns(sessions, SESSION_COLUMNS),
         rows: sessions
       },
-      summary: buildSummary(sessions[0], records, data)
+      summary: buildSummary(sessions[0], records, data, pauses, pausedTime)
     };
   }
   function baseName(filename) {
@@ -22332,6 +22365,59 @@
     const speed = Number(record.speed);
     if (!Number.isFinite(speed) || speed <= 0) return record;
     return { ...record, pace_min_per_km: round(60 / speed, 3) };
+  }
+  function withPaused(record, pauses) {
+    return { ...record, paused: isPausedAt(record.timestamp, pauses) };
+  }
+  function extractPauses(events) {
+    const pauses = [];
+    let openStop = null;
+    for (const event of events) {
+      if (event?.event !== "timer" || !isValidDate(event.timestamp)) continue;
+      const type = String(event.event_type ?? "");
+      if (isTimerStop(type)) {
+        if (!openStop) openStop = event;
+        continue;
+      }
+      if (type === "start" && openStop) {
+        const duration = (event.timestamp.getTime() - openStop.timestamp.getTime()) / 1e3;
+        if (duration > 0) {
+          pauses.push({
+            start: openStop.timestamp,
+            end: event.timestamp,
+            duration_s: round(duration, 3),
+            stop_type: String(openStop.event_type ?? "stop")
+          });
+        }
+        openStop = null;
+      }
+    }
+    return pauses;
+  }
+  function isTimerStop(type) {
+    return type === "stop" || type === "stop_all" || type === "stop_disable" || type === "stop_disable_all";
+  }
+  function isPausedAt(timestamp, pauses) {
+    if (!isValidDate(timestamp) || pauses.length === 0) return false;
+    const time = timestamp.getTime();
+    return pauses.some((pause) => time >= pause.start.getTime() && time < pause.end.getTime());
+  }
+  function pausedTimeSeconds(pauses, session) {
+    if (pauses.length > 0) {
+      return round(
+        pauses.reduce((sum, pause) => sum + pause.duration_s, 0),
+        3
+      );
+    }
+    const elapsed = Number(session?.total_elapsed_time);
+    const timer = Number(session?.total_timer_time);
+    if (Number.isFinite(elapsed) && Number.isFinite(timer) && elapsed > timer) {
+      return round(elapsed - timer, 3);
+    }
+    return 0;
+  }
+  function isValidDate(value) {
+    return value instanceof Date && !Number.isNaN(value.getTime());
   }
   function normalizeRow(source, preferred, timeZone) {
     const row = {};
@@ -22421,7 +22507,7 @@
     const factor = 10 ** digits;
     return Math.round(value * factor) / factor;
   }
-  function buildSummary(session, records, data) {
+  function buildSummary(session, records, data, pauses, pausedTime) {
     const first = records[0] ?? {};
     const last = records[records.length - 1] ?? {};
     return {
@@ -22431,12 +22517,14 @@
       distance_m: session?.distance_m ?? last.distance_m ?? "",
       elapsed_time_s: session?.elapsed_time_s ?? last.elapsed_time_s ?? "",
       timer_time_s: session?.timer_time_s ?? last.timer_time_s ?? "",
+      paused_time_s: pausedTime,
       ascent_m: session?.ascent_m ?? "",
       descent_m: session?.descent_m ?? "",
       avg_heart_rate_bpm: session?.avg_heart_rate_bpm ?? "",
       calories: session?.calories ?? "",
       records: records.length,
       laps: data.laps?.length ?? 0,
+      pauses: pauses.length,
       manufacturer: data.file_ids?.[0]?.manufacturer ?? "",
       product: data.file_ids?.[0]?.product_name ?? ""
     };
@@ -22580,12 +22668,13 @@
     actions.append(
       downloadButton("Download records CSV", item, "records"),
       downloadButton("Download laps CSV", item, "laps"),
+      downloadButton("Download pauses CSV", item, "pauses"),
       downloadButton("Download summary CSV", item, "sessions")
     );
     card.appendChild(actions);
     const tabs = document.createElement("div");
     tabs.className = "tabs";
-    for (const tab of ["records", "laps", "sessions"]) {
+    for (const tab of ["records", "laps", "pauses", "sessions"]) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = item.tab === tab ? "tab is-active" : "tab";
@@ -22597,7 +22686,7 @@
       tabs.appendChild(button);
     }
     card.appendChild(tabs);
-    card.appendChild(renderTable(item.result[item.tab]));
+    card.appendChild(renderTable(item.result[item.tab], item.tab));
     return card;
   }
   function downloadButton(label, item, kind) {
@@ -22613,11 +22702,11 @@
     });
     return button;
   }
-  function renderTable(table) {
+  function renderTable(table, tab) {
     const wrap = document.createElement("div");
     wrap.className = "table-wrap";
     if (table.rows.length === 0) {
-      wrap.innerHTML = `<p class="empty">No rows in this section.</p>`;
+      wrap.innerHTML = `<p class="empty">${tab === "pauses" ? "No pauses in this activity." : "No rows in this section."}</p>`;
       return wrap;
     }
     const preview = table.rows.slice(0, 12);
@@ -22646,12 +22735,13 @@
       summary.product,
       formatDistance(summary.distance_m),
       formatDuration(summary.timer_time_s || summary.elapsed_time_s),
-      `${summary.records} points`
+      `${summary.records} points`,
+      summary.pauses ? `${summary.pauses} pause${summary.pauses === 1 ? "" : "s"}` : ""
     ].filter(Boolean);
     return bits.join(" \xB7 ");
   }
   function tabLabel(tab, count) {
-    const names = { records: "Records", laps: "Laps", sessions: "Summary" };
+    const names = { records: "Records", laps: "Laps", pauses: "Pauses", sessions: "Summary" };
     return `${names[tab]} (${count})`;
   }
   function formatDistance(meters) {

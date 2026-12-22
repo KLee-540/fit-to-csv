@@ -20,9 +20,10 @@ for (const file of files) {
 
   await writeFile(path.join(outDir, `${name}_records.csv`), toCsv(result.records.rows, result.records.columns));
   await writeFile(path.join(outDir, `${name}_laps.csv`), toCsv(result.laps.rows, result.laps.columns));
+  await writeFile(path.join(outDir, `${name}_pauses.csv`), toCsv(result.pauses.rows, result.pauses.columns));
   await writeFile(path.join(outDir, `${name}_summary.csv`), toCsv(result.sessions.rows, result.sessions.columns));
 
   console.log(
-    `${path.basename(file)} -> ${result.records.rows.length} records, ${result.laps.rows.length} laps, ${result.summary.distance_m} m`,
+    `${path.basename(file)} -> ${result.records.rows.length} records, ${result.laps.rows.length} laps, ${result.pauses.rows.length} pauses, ${result.summary.distance_m} m`,
   );
 }
