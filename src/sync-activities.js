@@ -68,6 +68,7 @@ function normalizeRows(rows) {
         latitude: numberOrNull(row.latitude ?? row.position_lat),
         longitude: numberOrNull(row.longitude ?? row.position_long),
         heartRate: numberOrNull(row.heart_rate_filled_bpm ?? row.filledHeartRate ?? row.heart_rate_bpm ?? row.heartRate),
+        pace: numberOrNull(row.pace_min_per_km ?? row.pace),
         cadence: numberOrNull(row.cadence),
       };
     })
