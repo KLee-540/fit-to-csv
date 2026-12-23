@@ -579,12 +579,16 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries,
     const compareKey = COMPARE_KEYS[series.key];
     if (compareKey && compareSeries.has(series.key)) {
       const compareValue = point[compareKey];
-      const compareText = `${escapeHtml(compareLabel ?? "Second file")} ${series.label.toLowerCase()}: ${
-        compareValue == null ? "n/a" : `${formatValue(compareValue, series.key)} ${series.unit}`
-      }`;
-      rows.push(
-        `<span class="chart-tooltip-pair"><span><i style="background:${series.color}"></i>${primaryText}</span><span><i style="background:${COMPARE_COLOR}"></i>${compareText}</span></span>`,
-      );
+      if (series.key === "heartRate" || series.key === "pace") {
+        rows.push(compareValuePairHtml(series, value, compareValue, primaryLabel, compareLabel));
+      } else {
+        const compareText = `${escapeHtml(compareLabel ?? "Second file")} ${series.label.toLowerCase()}: ${
+          compareValue == null ? "n/a" : `${formatValue(compareValue, series.key)} ${series.unit}`
+        }`;
+        rows.push(
+          `<span class="chart-tooltip-pair"><span><i style="background:${series.color}"></i>${primaryText}</span><span><i style="background:${COMPARE_COLOR}"></i>${compareText}</span></span>`,
+        );
+      }
     } else {
       rows.push(`<span><i style="background:${series.color}"></i>${primaryText}</span>`);
     }
@@ -604,6 +608,16 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries,
     rows.push(`<span>GPS difference ${point.gpsDistance.toFixed(1)} m</span>`);
   }
   return rows.join("");
+}
+
+function compareValuePairHtml(series, primaryValue, compareValue, primaryLabel, compareLabel) {
+  const aValue = primaryLabel === "B" ? compareValue : primaryValue;
+  const bValue = primaryLabel === "B" ? primaryValue : compareValue;
+  return `<span><i style="background:${series.color}"></i>${series.label}: ${formatTooltipValue(aValue, series)} | ${formatTooltipValue(bValue, series)}<span class="chart-tooltip-ab-labels">A | B</span></span>`;
+}
+
+function formatTooltipValue(value, series) {
+  return value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`;
 }
 
 function seriesValues(points, series) {

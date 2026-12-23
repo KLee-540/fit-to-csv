@@ -328,6 +328,10 @@ select {
   white-space: nowrap;
 }
 
+.chart-tooltip-ab-labels {
+  margin-left: 14px;
+}
+
 .chart-tooltip[hidden] {
   display: none;
 }
