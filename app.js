@@ -23587,7 +23587,7 @@
     if (aHasElevation || keys.has("elevation")) {
       rows.push(comparePrimaryRow("elevation", aElevation, " m"));
     }
-    if (keys.has("cadence")) rows.push(comparePrimaryRow("cadence", aCadence, " rpm"));
+    if (keys.has("cadence")) rows.push(comparePrimaryRow("cadence", aCadence, " spm"));
     return rows.join("");
   }
   function compareHeartRateRow(aValue, bValue) {
