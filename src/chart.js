@@ -563,11 +563,11 @@ function nearestPoint(points, x, xScale) {
   return best;
 }
 
-const COMPARE_ICONS = {
-  heartRate: "♥︎",
-  pace: "⏱︎",
-  elevation: "▲",
-  cadence: "↻",
+const COMPARE_LABELS = {
+  heartRate: "Heart rate",
+  pace: "Pace",
+  elevation: "Elevation",
+  cadence: "Cadence",
 };
 
 function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel) {
@@ -604,12 +604,12 @@ function compareTooltipHtml(point, seriesList, formatTime, primaryLabel) {
     `<strong>${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</strong>`,
   ];
   const keys = new Set(seriesList.map((series) => series.key));
-  if (keys.has("heartRate")) rows.push(compareIconRow("heartRate", point.heartRate, point.compareHeartRate, primaryLabel));
-  if (keys.has("pace")) rows.push(compareIconRow("pace", point.pace, point.comparePace, primaryLabel));
+  if (keys.has("heartRate")) rows.push(compareMetricRow("heartRate", point.heartRate, point.compareHeartRate, primaryLabel));
+  if (keys.has("pace")) rows.push(compareMetricRow("pace", point.pace, point.comparePace, primaryLabel));
   if (point.elevation != null || point.compareElevation != null || keys.has("elevation")) {
-    rows.push(compareIconRow("elevation", point.elevation, point.compareElevation, primaryLabel, " m"));
+    rows.push(compareMetricRow("elevation", point.elevation, point.compareElevation, primaryLabel, " m"));
   }
-  if (keys.has("cadence")) rows.push(compareIconRow("cadence", point.cadence, point.compareCadence, primaryLabel));
+  if (keys.has("cadence")) rows.push(compareMetricRow("cadence", point.cadence, point.compareCadence, primaryLabel));
   if (point.latitude != null && point.longitude != null) {
     const gpsLabel = primaryLabel ? `${escapeHtml(primaryLabel)} GPS` : "GPS";
     rows.push(`<span>${gpsLabel} ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
@@ -623,16 +623,16 @@ function compareTooltipHtml(point, seriesList, formatTime, primaryLabel) {
   return rows.join("");
 }
 
-function compareIconRow(key, primaryValue, compareValue, primaryLabel, unit = "") {
+function compareMetricRow(key, primaryValue, compareValue, primaryLabel, unit = "") {
   const aValue = primaryLabel === "B" ? compareValue : primaryValue;
   const bValue = primaryLabel === "B" ? primaryValue : compareValue;
-  return `<span><span class="chart-tooltip-icon">${COMPARE_ICONS[key]}</span> (A,B): ${formatCompareTooltipNumber(aValue, key)},${formatCompareTooltipNumber(bValue, key)}${unit}</span>`;
+  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span>${formatCompareTooltipNumber(aValue, key)},${formatCompareTooltipNumber(bValue, key)}${unit}</span></span>`;
 }
 
 function formatCompareTooltipNumber(value, key) {
   if (value == null) return "-";
-  if (key === "elevation" || key === "cadence") {
-    return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  if (key === "heartRate" || key === "elevation" || key === "cadence") {
+    return String(Math.round(value));
   }
   return formatValue(value, key);
 }
