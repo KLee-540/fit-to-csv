@@ -1,7 +1,7 @@
 import { convertFit, baseName, formatDisplayTimestamp } from "./convert.js";
 import { downloadText, toCsv } from "./csv.js";
 import { parseFitActivity } from "./parse-activity.js";
-import { applyHeartRateFixes, compareCadenceLock } from "./cadence-lock.js";
+import { applyHeartRateFixes, compareCadenceLock, shouldReportCadenceLock } from "./cadence-lock.js";
 import { renderActivityChart } from "./chart.js";
 import { syncActivityRows } from "./sync-activities.js";
 
@@ -261,7 +261,9 @@ function renderCompare(compare) {
     compare.syncKey = syncKey;
   }
   const sync = compare.sync;
-  const targetSuggestions = analysis.suggestions.filter((item) => item.lockedFile === "target");
+  const targetSuggestions = analysis.suggestions.filter(
+    (item) => item.lockedFile === "target" && shouldReportCadenceLock(item),
+  );
   card.appendChild(renderActivityChart(chartRows, {
     formatTime: formatDisplayTimestamp,
     compareRows: compare.source.result.records.rows,
@@ -287,10 +289,12 @@ function renderCompare(compare) {
     return card;
   }
 
-  if (analysis.suggestions.filter((suggestion) => suggestion.lockedFile === "target").length === 0) {
+  if (targetSuggestions.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = `No cadence-lock sections found in ${compare.target.name}.`;
+    empty.textContent = analysis.suggestions.some((suggestion) => suggestion.lockedFile === "target")
+      ? `No cadence-lock sections in ${compare.target.name} differ from ${compare.source.name} by 5 bpm or more.`
+      : `No cadence-lock sections found in ${compare.target.name}.`;
     card.appendChild(empty);
     return card;
   }

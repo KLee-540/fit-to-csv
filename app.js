@@ -22725,7 +22725,11 @@
   var MAX_GAP_SECONDS = 3;
   var MATCH_WINDOW_MS = 2e3;
   var MIN_REPLACEMENT_DELTA_BPM = 8;
+  var MIN_REPORT_DELTA_BPM = 5;
   var MAX_SOURCE_LOCK_RATIO = 0.4;
+  function shouldReportCadenceLock(suggestion) {
+    return suggestion.deltaBpm == null || Math.abs(suggestion.deltaBpm) >= MIN_REPORT_DELTA_BPM;
+  }
   function compareCadenceLock(target, source) {
     const overlap = overlapRange(target.records, source.records);
     const targetSections = detectCadenceLockSections(target);
@@ -23931,7 +23935,9 @@
       compare.syncKey = syncKey;
     }
     const sync = compare.sync;
-    const targetSuggestions = analysis.suggestions.filter((item) => item.lockedFile === "target");
+    const targetSuggestions = analysis.suggestions.filter(
+      (item) => item.lockedFile === "target" && shouldReportCadenceLock(item)
+    );
     card.appendChild(renderActivityChart(chartRows, {
       formatTime: formatDisplayTimestamp,
       compareRows: compare.source.result.records.rows,
@@ -23953,10 +23959,10 @@
       card.appendChild(empty);
       return card;
     }
-    if (analysis.suggestions.filter((suggestion) => suggestion.lockedFile === "target").length === 0) {
+    if (targetSuggestions.length === 0) {
       const empty = document.createElement("p");
       empty.className = "empty";
-      empty.textContent = `No cadence-lock sections found in ${compare.target.name}.`;
+      empty.textContent = analysis.suggestions.some((suggestion) => suggestion.lockedFile === "target") ? `No cadence-lock sections in ${compare.target.name} differ from ${compare.source.name} by 5 bpm or more.` : `No cadence-lock sections found in ${compare.target.name}.`;
       card.appendChild(empty);
       return card;
     }

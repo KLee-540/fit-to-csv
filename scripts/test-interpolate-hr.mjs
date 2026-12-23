@@ -78,6 +78,19 @@ assert(
   analysis.suggestions.some((suggestion) => suggestion.canReplace),
   "at least one COROS lock section should be replaceable after filling the 5-second donor heart rate",
 );
+const reported = analysis.suggestions.filter(
+  (suggestion) => suggestion.lockedFile === "target" && (suggestion.deltaBpm == null || suggestion.deltaBpm >= 5),
+);
+assert(
+  reported.length === 6 && reported.every((suggestion) => suggestion.canReplace),
+  `expected only the 6 replaceable COROS sections to be reported, got ${reported.length}`,
+);
+assert(
+  analysis.suggestions
+    .filter((suggestion) => suggestion.lockedFile === "target" && suggestion.deltaBpm < 5)
+    .every((suggestion) => !suggestion.canReplace),
+  "sections within 5 bpm of the other file should stay hidden from the review",
+);
 
 const dense = await convertFit((await load("/tmp/fit-samples/strap-good-hr.fit")).buffer, { timeZone: "utc" });
 assert(

@@ -6,7 +6,12 @@ const MIN_LOCKED_RATIO = 0.7;
 const MAX_GAP_SECONDS = 3;
 const MATCH_WINDOW_MS = 2000;
 const MIN_REPLACEMENT_DELTA_BPM = 8;
+const MIN_REPORT_DELTA_BPM = 5;
 const MAX_SOURCE_LOCK_RATIO = 0.4;
+
+export function shouldReportCadenceLock(suggestion) {
+  return suggestion.deltaBpm == null || Math.abs(suggestion.deltaBpm) >= MIN_REPORT_DELTA_BPM;
+}
 
 export function compareCadenceLock(target, source) {
   const overlap = overlapRange(target.records, source.records);
