@@ -13,22 +13,27 @@
         <h1>FIT to CSV</h1>
         <p class="lede">
           Convert Garmin, COROS, Strava, Apple Watch, and other FIT activity
-          files into spreadsheet-ready CSV, including laps and pauses. Files stay
-          on this computer.
+          files into spreadsheet-ready CSV, including laps and pauses. You can
+          also compare two recordings of the same activity and replace
+          cadence-locked heart rate. Files stay on this computer.
         </p>
       </header>
 
       <section class="panel">
+        <div class="mode-switch" role="tablist" aria-label="Converter mode">
+          <button class="mode is-active" type="button" data-mode="convert">Convert files</button>
+          <button class="mode" type="button" data-mode="fix">Fix cadence lock</button>
+        </div>
         <div id="dropzone" class="dropzone">
           <input id="file-input" type="file" accept=".fit,.FIT" multiple hidden />
-          <p class="drop-title">Drop .fit files here</p>
-          <p class="drop-copy">or choose files from your computer</p>
+          <p class="drop-title" id="drop-title">Drop .fit files here</p>
+          <p class="drop-copy" id="drop-copy">or choose files from your computer</p>
           <button id="browse-btn" class="btn btn-primary" type="button">Choose FIT files</button>
         </div>
 
         <div class="toolbar">
           <label>
-            Timestamps
+            CSV timestamps
             <select id="timezone">
               <option value="local" selected>Local time</option>
               <option value="utc">UTC</option>

@@ -6,18 +6,32 @@ Convert `.fit` activity files to `.csv`.
 
 1. Double-click `Open Converter.bat`, or open `index.html` in Chrome or Edge.
 2. Drop one or more `.fit` files onto the page.
-3. Download records, laps, pauses, or a session summary as CSV.
+3. Review the records chart for heart rate, elevation, and pace. Hover the chart to see the local time, activity elapsed time, and values at that point.
+4. Download records, laps, pauses, or a session summary as CSV.
 
 The converter runs locally in the browser. Activity files are not uploaded.
 
+## Fix cadence lock
+
+1. Switch to **Fix cadence lock**.
+2. Drop two FIT recordings of the same activity, such as a watch file and a chest-strap file.
+3. Review the sections where heart rate tracks cadence, including doubled running cadence. The charts overlay heart rate, pace, and cadence from both files when those values are present.
+4. Keep or uncheck each suggested replacement from the other file.
+5. Apply the selected sections and download a corrected records CSV.
+
+A section is offered only when the other file has overlapping heart rate that does not look cadence-locked and differs from the locked values.
+
+If a file records heart rate only every few seconds, the missing samples between two recorded values are placed on the linear line from the previous heart rate to the next heart rate. The original recorded value stays in `heart_rate_bpm`. The filled value is in `heart_rate_filled_bpm`, and `heart_rate_interpolated` marks the guessed samples. Cadence-lock detection still uses only the recorded heart rate.
+
 ## What you get
 
-- **Records**: one row per track point, with time, GPS, distance, speed, pace, heart rate, a paused flag, and other sensor fields present in the file
+- **Records**: one row per track point, with time, GPS, distance, speed, pace, heart rate, a paused flag, and other sensor fields present in the file. Gaps between recorded heart-rate samples are filled in `heart_rate_filled_bpm`.
 - **Laps**: lap splits
 - **Pauses**: timer stop/start intervals, with start time, end time, and duration
 - **Summary**: session totals such as distance, duration, paused time, ascent, and calories
+- **Corrected records**: the same track points after you approve heart-rate replacements, with the original heart rate kept in `heart_rate_original_bpm`
 
-Timestamps can be exported in local time or UTC. Distances are metres, speeds are km/h.
+On-screen times show the local clock time as h:mm:ss am/pm. CSV timestamps can be exported in local time or UTC. Distances are metres, speeds are km/h.
 
 ## Notes
 

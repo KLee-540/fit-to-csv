@@ -1,5 +1,9 @@
-import { convertFit, baseName } from "./convert.js";
+import { convertFit, baseName, formatDisplayTimestamp } from "./convert.js";
 import { downloadText, toCsv } from "./csv.js";
+import { parseFitActivity } from "./parse-activity.js";
+import { applyHeartRateFixes, compareCadenceLock, shouldReportCadenceLock } from "./cadence-lock.js";
+import { renderActivityChart } from "./chart.js";
+import { syncActivityRows } from "./sync-activities.js";
 
 const dropzone = document.querySelector("#dropzone");
 const fileInput = document.querySelector("#file-input");
@@ -8,9 +12,14 @@ const results = document.querySelector("#results");
 const statusEl = document.querySelector("#status");
 const timeZoneSelect = document.querySelector("#timezone");
 const clearBtn = document.querySelector("#clear-btn");
+const modeButtons = [...document.querySelectorAll("[data-mode]")];
+const dropTitle = document.querySelector("#drop-title");
+const dropCopy = document.querySelector("#drop-copy");
 
 const state = {
+  mode: "convert",
   items: [],
+  compare: null,
 };
 
 browseBtn.addEventListener("click", () => fileInput.click());
@@ -20,19 +29,31 @@ fileInput.addEventListener("change", () => {
 });
 clearBtn.addEventListener("click", () => {
   state.items = [];
+  state.compare = null;
   render();
 });
 timeZoneSelect.addEventListener("change", async () => {
-  if (state.items.length === 0) return;
+  if (state.items.length === 0 && !state.compare) return;
   setStatus("Updating timestamps…");
   for (const item of state.items) {
     if (!item.buffer) continue;
     item.result = await convertFit(item.buffer, { timeZone: timeZoneSelect.value });
     item.error = "";
   }
+  if (state.compare?.target?.buffer) {
+    await rebuildCompare();
+  }
   setStatus("");
   render();
 });
+
+for (const button of modeButtons) {
+  button.addEventListener("click", () => {
+    state.mode = button.dataset.mode;
+    updateModeCopy();
+    render();
+  });
+}
 
 ["dragenter", "dragover"].forEach((eventName) => {
   dropzone.addEventListener(eventName, (event) => {
@@ -50,10 +71,17 @@ dropzone.addEventListener("drop", (event) => {
   handleFiles(event.dataTransfer.files);
 });
 
+updateModeCopy();
+
 async function handleFiles(fileList) {
   const files = [...fileList].filter((file) => /\.fit$/i.test(file.name));
   if (files.length === 0) {
     setStatus("Drop one or more .fit files.");
+    return;
+  }
+
+  if (state.mode === "fix") {
+    await handleCompareFiles(files);
     return;
   }
 
@@ -79,15 +107,337 @@ async function handleFiles(fileList) {
 
   setStatus("");
   render();
+  showResults();
+}
+
+async function handleCompareFiles(files) {
+  if (files.length !== 2) {
+    setStatus("Drop exactly two FIT files of the same activity.");
+    return;
+  }
+
+  setStatus("Comparing heart rate and cadence…");
+  try {
+    const loaded = await Promise.all(
+      files.map(async (file) => {
+        const buffer = await file.arrayBuffer();
+        const [activity, result] = await Promise.all([
+          parseFitActivity(buffer.slice(0)),
+          convertFit(buffer.slice(0), { timeZone: timeZoneSelect.value }),
+        ]);
+        return {
+          name: file.name,
+          buffer,
+          activity,
+          result,
+        };
+      }),
+    );
+
+    const [first, second] = loaded;
+    const target = pickDefaultTarget(first, second);
+    const source = target === first ? second : first;
+    state.compare = {
+      first,
+      second,
+      targetName: target.name,
+      selected: new Set(),
+      selectionReady: false,
+      applied: false,
+      corrected: null,
+    };
+    await rebuildCompare();
+    setStatus("");
+  } catch (error) {
+    state.compare = null;
+    setStatus(friendlyError(error));
+  }
+  render();
+  showResults();
+}
+
+async function rebuildCompare() {
+  const compare = state.compare;
+  if (!compare) return;
+
+  const target = compare.targetName === compare.first.name ? compare.first : compare.second;
+  const source = target === compare.first ? compare.second : compare.first;
+  target.activity.name = target.name;
+  source.activity.name = source.name;
+
+  const analysis = compareCadenceLock(target.activity, source.activity);
+  const replaceableIds = analysis.suggestions
+    .filter((suggestion) => suggestion.canReplace && suggestion.lockedFile === "target")
+    .map((suggestion) => suggestion.id);
+  compare.analysis = analysis;
+  compare.target = target;
+  compare.source = source;
+  compare.selected = compare.selectionReady
+    ? new Set([...compare.selected].filter((id) => replaceableIds.includes(id)))
+    : new Set(replaceableIds);
+  compare.selectionReady = true;
+  compare.applied = false;
+  compare.corrected = null;
+}
+
+function pickDefaultTarget(first, second) {
+  const firstLocks = compareCadenceLock(
+    { ...first.activity, name: first.name },
+    { ...second.activity, name: second.name },
+  ).targetSections.length;
+  const secondLocks = compareCadenceLock(
+    { ...second.activity, name: second.name },
+    { ...first.activity, name: first.name },
+  ).targetSections.length;
+  return secondLocks > firstLocks ? second : first;
 }
 
 function render() {
-  clearBtn.hidden = state.items.length === 0;
+  const hasResults = state.mode === "fix" ? Boolean(state.compare) : state.items.length > 0;
+  clearBtn.hidden = !hasResults;
   results.replaceChildren();
+
+  for (const button of modeButtons) {
+    button.classList.toggle("is-active", button.dataset.mode === state.mode);
+  }
+
+  if (state.mode === "fix") {
+    if (state.compare) results.appendChild(renderCompare(state.compare));
+    return;
+  }
 
   for (const item of state.items) {
     results.appendChild(renderItem(item));
   }
+}
+
+function renderCompare(compare) {
+  const card = document.createElement("article");
+  card.className = "card";
+  const analysis = compare.analysis;
+  const replaceable = analysis.suggestions.filter(
+    (suggestion) => suggestion.lockedFile === "target" && suggestion.canReplace,
+  );
+
+  card.innerHTML = `
+    <div class="card-head">
+      <div>
+        <h2>Cadence lock review</h2>
+        <p class="meta"></p>
+      </div>
+    </div>
+  `;
+  card.querySelector(".meta").textContent = describeCompare(compare);
+
+  const chooser = document.createElement("div");
+  chooser.className = "compare-controls";
+  chooser.innerHTML = `
+    <label>
+      File to correct
+      <select id="target-file"></select>
+    </label>
+  `;
+  const select = chooser.querySelector("select");
+  for (const file of [compare.first, compare.second]) {
+    const option = document.createElement("option");
+    option.value = file.name;
+    option.textContent = file.name;
+    option.selected = file.name === compare.targetName;
+    select.appendChild(option);
+  }
+  select.addEventListener("change", async () => {
+    compare.targetName = select.value;
+    compare.selected = new Set();
+    compare.selectionReady = false;
+    await rebuildCompare();
+    render();
+  });
+  card.appendChild(chooser);
+
+  const chartRows = compare.corrected?.rows ?? compare.target.result.records.rows;
+  const syncKey = `${compare.target.name}:${compare.source.name}:${compare.corrected ? "corrected" : "raw"}`;
+  if (compare.syncKey !== syncKey || !compare.sync) {
+    compare.sync = syncActivityRows(chartRows, compare.source.result.records.rows);
+    compare.syncKey = syncKey;
+  }
+  const sync = compare.sync;
+  const targetSuggestions = analysis.suggestions.filter(
+    (item) => item.lockedFile === "target" && shouldReportCadenceLock(item),
+  );
+  card.appendChild(renderActivityChart(chartRows, {
+    formatTime: formatDisplayTimestamp,
+    compareRows: compare.source.result.records.rows,
+    compareLabel: compare.source.name,
+    sync,
+    highlightRanges: targetSuggestions
+      .filter((suggestion) => suggestion.canReplace)
+      .map((suggestion) => ({
+        id: suggestion.id,
+        startMs: suggestion.startMs,
+        endMs: suggestion.endMs,
+        selected: compare.selected.has(suggestion.id),
+        canReplace: true,
+      })),
+    onToggleSection: (id) => toggleSection(compare, id),
+  }));
+
+  if (analysis.overlap.overlap_s <= 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "These files do not overlap in time. Load two recordings of the same activity.";
+    card.appendChild(empty);
+    return card;
+  }
+
+  if (targetSuggestions.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = `No sections in ${compare.target.name} differ from ${compare.source.name} by more than 5 bpm for more than 10 seconds.`;
+    card.appendChild(empty);
+    return card;
+  }
+
+  const selectBar = document.createElement("div");
+  selectBar.className = "lock-select-bar";
+  const selectAllBtn = document.createElement("button");
+  selectAllBtn.type = "button";
+  selectAllBtn.className = "btn";
+  selectAllBtn.textContent = "Select all replaceable sections";
+  selectAllBtn.disabled = replaceable.length === 0 || compare.selected.size === replaceable.length;
+  selectAllBtn.addEventListener("click", () => {
+    compare.selected = new Set(replaceable.map((suggestion) => suggestion.id));
+    compare.applied = false;
+    compare.corrected = null;
+    render();
+  });
+  const clearSelectionBtn = document.createElement("button");
+  clearSelectionBtn.type = "button";
+  clearSelectionBtn.className = "btn";
+  clearSelectionBtn.textContent = "Deselect all sections";
+  clearSelectionBtn.disabled = compare.selected.size === 0;
+  clearSelectionBtn.addEventListener("click", () => {
+    compare.selected = new Set();
+    compare.applied = false;
+    compare.corrected = null;
+    render();
+  });
+  selectBar.append(selectAllBtn, clearSelectionBtn);
+  card.appendChild(selectBar);
+
+  const list = document.createElement("div");
+  list.className = "lock-list";
+  for (const suggestion of targetSuggestions) {
+    list.appendChild(renderSuggestion(compare, suggestion));
+  }
+  card.appendChild(list);
+
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  const applyBtn = document.createElement("button");
+  applyBtn.type = "button";
+  applyBtn.className = "btn btn-primary";
+  applyBtn.textContent = "Apply selected heart-rate replacements";
+  applyBtn.disabled = compare.selected.size === 0;
+  applyBtn.addEventListener("click", () => {
+    applySelectedFixes(compare);
+    render();
+  });
+  actions.appendChild(applyBtn);
+
+  const downloadBtn = document.createElement("button");
+  downloadBtn.type = "button";
+  downloadBtn.className = "btn";
+  downloadBtn.textContent = "Download corrected records CSV";
+  downloadBtn.disabled = !compare.corrected;
+  downloadBtn.addEventListener("click", () => {
+    downloadText(
+      `${baseName(compare.target.name)}_records_hr_corrected.csv`,
+      toCsv(compare.corrected.rows, compare.corrected.columns),
+    );
+  });
+  actions.appendChild(downloadBtn);
+  card.appendChild(actions);
+
+  const note = document.createElement("p");
+  note.className = "preview-note";
+  note.textContent = compare.applied
+    ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.`
+    : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. This includes cadence-lock sections and stretches where the heart rates differ by more than 5 bpm for more than 10 seconds. Select or deselect a section in the list or on the heart-rate graph.`;
+  card.appendChild(note);
+
+  if (compare.corrected) {
+    card.appendChild(renderCorrectedPreview(compare));
+  }
+
+  return card;
+}
+
+function renderSuggestion(compare, suggestion) {
+  const row = document.createElement("label");
+  row.className = suggestion.canReplace
+    ? `lock-row${compare.selected.has(suggestion.id) ? " is-selected" : ""}`
+    : "lock-row is-blocked";
+
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.disabled = !suggestion.canReplace;
+  checkbox.checked = compare.selected.has(suggestion.id);
+  checkbox.addEventListener("change", () => {
+    toggleSection(compare, suggestion.id, checkbox.checked);
+  });
+
+  const body = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = `${formatDisplayTimestamp(suggestion.start)} → ${formatDisplayTimestamp(suggestion.end)}`;
+  const detail = document.createElement("p");
+  detail.className = "meta";
+  detail.textContent = suggestion.canReplace
+    ? suggestion.kind === "heart_rate_difference"
+      ? `${formatDuration(suggestion.duration_s)} · HR ${formatBpm(suggestion.lockedMedianHr)} vs ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)} · difference ${formatBpm(suggestion.deltaBpm)}`
+      : `${formatDuration(suggestion.duration_s)} · locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} · ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}`
+    : `${formatDuration(suggestion.duration_s)} · ${suggestion.reason}`;
+  body.append(title, detail);
+  row.append(checkbox, body);
+  return row;
+}
+
+function toggleSection(compare, id, selected = !compare.selected.has(id)) {
+  if (selected) compare.selected.add(id);
+  else compare.selected.delete(id);
+  compare.applied = false;
+  compare.corrected = null;
+  render();
+}
+
+function applySelectedFixes(compare) {
+  const appliedRecords = applyHeartRateFixes(
+    compare.target.activity.records,
+    compare.source.activity.records,
+    compare.analysis.suggestions,
+    compare.selected,
+  );
+  const appliedByTime = new Map(appliedRecords.map((record) => [record.time, record]));
+  const rows = compare.target.result.records.rows.map((row, index) => {
+    const sourceRecord = compare.target.activity.records[index];
+    const applied = sourceRecord ? appliedByTime.get(sourceRecord.time) : null;
+    return {
+      ...row,
+      heart_rate_bpm: applied?.heartRate ?? row.heart_rate_bpm,
+      heart_rate_original_bpm: applied?.heartRateOriginal ?? row.heart_rate_bpm,
+      heart_rate_corrected: Boolean(applied?.heartRateCorrected),
+    };
+  });
+  const columns = uniqueColumns([
+    ...compare.target.result.records.columns,
+    "heart_rate_original_bpm",
+    "heart_rate_corrected",
+  ]);
+  compare.corrected = {
+    rows,
+    columns,
+    replaced: appliedRecords.filter((record) => record.heartRateCorrected).length,
+  };
+  compare.applied = true;
 }
 
 function renderItem(item) {
@@ -138,6 +488,9 @@ function renderItem(item) {
     tabs.appendChild(button);
   }
   card.appendChild(tabs);
+  if (item.tab === "records") {
+    card.appendChild(renderActivityChart(item.result.records.rows, { formatTime: formatDisplayTimestamp }));
+  }
   card.appendChild(renderTable(item.result[item.tab], item.tab));
   return card;
 }
@@ -156,6 +509,29 @@ function downloadButton(label, item, kind) {
   return button;
 }
 
+function renderCorrectedPreview(compare) {
+  const correctedRows = compare.corrected.rows.filter((row) => row.heart_rate_corrected);
+  const previewRows = (correctedRows.length > 0 ? correctedRows : compare.corrected.rows).slice(0, 12);
+  return renderTable(
+    {
+      rows: previewRows,
+      columns: [
+        "timestamp",
+        "heart_rate_bpm",
+        "heart_rate_original_bpm",
+        "heart_rate_corrected",
+        "cadence",
+      ],
+      totalRows: compare.corrected.rows.length,
+      previewLabel:
+        correctedRows.length > 0
+          ? `Previewing ${previewRows.length} of ${correctedRows.length} corrected rows. The CSV download includes every record.`
+          : undefined,
+    },
+    "records",
+  );
+}
+
 function renderTable(table, tab) {
   const wrap = document.createElement("div");
   wrap.className = "table-wrap";
@@ -169,6 +545,7 @@ function renderTable(table, tab) {
 
   const preview = table.rows.slice(0, 12);
   const columns = table.columns.slice(0, 10);
+  const totalRows = table.totalRows ?? table.rows.length;
   const html = [
     "<table><thead><tr>",
     ...columns.map((column) => `<th>${escapeHtml(column)}</th>`),
@@ -176,7 +553,7 @@ function renderTable(table, tab) {
     ...preview.map(
       (row) =>
         `<tr>${columns
-          .map((column) => `<td>${escapeHtml(row[column] ?? "")}</td>`)
+          .map((column) => `<td>${escapeHtml(displayCell(column, row[column]))}</td>`)
           .join("")}</tr>`,
     ),
     "</tbody></table>",
@@ -185,7 +562,9 @@ function renderTable(table, tab) {
   wrap.innerHTML = html;
   const note = document.createElement("p");
   note.className = "preview-note";
-  note.textContent = `Previewing ${preview.length} of ${table.rows.length} rows and ${columns.length} of ${table.columns.length} columns. The CSV download includes everything.`;
+  note.textContent =
+    table.previewLabel ??
+    `Previewing ${preview.length} of ${totalRows} rows and ${columns.length} of ${table.columns.length} columns. The CSV download includes everything.`;
   wrap.appendChild(note);
   return wrap;
 }
@@ -202,6 +581,15 @@ function describe(item) {
     summary.pauses ? `${summary.pauses} pause${summary.pauses === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
   return bits.join(" · ");
+}
+
+function describeCompare(compare) {
+  const overlap = compare.analysis.overlap.overlap_s;
+  return [
+    `Correcting ${compare.target.name}`,
+    `using ${compare.source.name}`,
+    overlap > 0 ? `${formatDuration(overlap)} overlap` : "no overlap",
+  ].join(" · ");
 }
 
 function tabLabel(tab, count) {
@@ -226,8 +614,45 @@ function formatDuration(seconds) {
   return `${minutes}m ${secs}s`;
 }
 
+function formatBpm(value) {
+  return Number.isFinite(value) ? `${Math.round(value)} bpm` : "n/a";
+}
+
+function formatNumber(value) {
+  return Number.isFinite(value) ? String(Math.round(value)) : "n/a";
+}
+
+function uniqueColumns(columns) {
+  return [...new Set(columns)];
+}
+
+function updateModeCopy() {
+  if (state.mode === "fix") {
+    dropTitle.textContent = "Drop two .fit files here";
+    dropCopy.textContent = "one recording with cadence lock, and one with better heart rate";
+    browseBtn.textContent = "Choose two FIT files";
+    fileInput.multiple = true;
+    return;
+  }
+  dropTitle.textContent = "Drop .fit files here";
+  dropCopy.textContent = "or choose files from your computer";
+  browseBtn.textContent = "Choose FIT files";
+}
+
 function setStatus(message) {
   statusEl.textContent = message;
+}
+
+function showResults() {
+  results.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function displayCell(column, value) {
+  if (value == null || value === "") return "";
+  if (column === "timestamp" || column === "start_time" || column === "end_time") {
+    return formatDisplayTimestamp(value);
+  }
+  return value;
 }
 
 function escapeHtml(value) {

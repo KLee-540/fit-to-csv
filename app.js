@@ -22217,6 +22217,79 @@
     }
   };
 
+  // src/interpolate-heart-rate.js
+  function interpolateHeartRates(points) {
+    const filled = points.map((point) => {
+      const recorded = finiteHeartRate(point.heartRate);
+      return {
+        recorded,
+        filled: recorded,
+        interpolated: false
+      };
+    });
+    let lastIndex = -1;
+    for (let index = 0; index < points.length; index += 1) {
+      if (filled[index].recorded == null) continue;
+      if (lastIndex >= 0) {
+        fillGap(points, filled, lastIndex, index);
+      }
+      lastIndex = index;
+    }
+    return filled;
+  }
+  function fillConvertedHeartRate(rows) {
+    const filled = interpolateHeartRates(
+      rows.map((row) => ({
+        time: Date.parse(row.timestamp),
+        heartRate: row.heart_rate_bpm
+      }))
+    );
+    return rows.map((row, index) => {
+      const sample = filled[index];
+      return {
+        ...row,
+        heart_rate_bpm: sample.recorded ?? "",
+        heart_rate_filled_bpm: sample.filled ?? "",
+        heart_rate_interpolated: sample.interpolated
+      };
+    });
+  }
+  function fillActivityHeartRate(records) {
+    const filled = interpolateHeartRates(records);
+    return records.map((record, index) => ({
+      ...record,
+      heartRate: filled[index].recorded,
+      filledHeartRate: filled[index].filled,
+      heartRateInterpolated: filled[index].interpolated
+    }));
+  }
+  function filledHeartRate(record) {
+    return finiteHeartRate(record?.filledHeartRate) ?? finiteHeartRate(record?.heartRate);
+  }
+  function fillGap(points, filled, startIndex, endIndex) {
+    const startTime = points[startIndex]?.time;
+    const endTime = points[endIndex]?.time;
+    const startHr = filled[startIndex].recorded;
+    const endHr = filled[endIndex].recorded;
+    const span = endTime - startTime;
+    if (!Number.isFinite(span) || span <= 0) return;
+    for (let index = startIndex + 1; index < endIndex; index += 1) {
+      const time = points[index]?.time;
+      if (!Number.isFinite(time)) continue;
+      const ratio = (time - startTime) / span;
+      filled[index].filled = roundHeartRate(startHr + (endHr - startHr) * ratio);
+      filled[index].interpolated = true;
+    }
+  }
+  function finiteHeartRate(value) {
+    if (value === "" || value == null) return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+  function roundHeartRate(value) {
+    return Math.round(value * 10) / 10;
+  }
+
   // src/convert.js
   var RECORD_COLUMNS = [
     ["timestamp", "timestamp"],
@@ -22231,6 +22304,8 @@
     ["enhanced_altitude", "enhanced_altitude_m"],
     ["altitude", "altitude_m"],
     ["heart_rate", "heart_rate_bpm"],
+    ["heart_rate_filled", "heart_rate_filled_bpm"],
+    ["heart_rate_interpolated", "heart_rate_interpolated"],
     ["cadence", "cadence"],
     ["power", "power_w"],
     ["temperature", "temperature_c"],
@@ -22301,8 +22376,10 @@
     });
     const data = await parser.parseAsync(arrayBuffer);
     const pauseIntervals = extractPauses(data.events ?? [], data.records ?? [], data.sessions?.[0]);
-    const records = (data.records ?? []).map(
-      (record) => normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone)
+    const records = fillConvertedHeartRate(
+      (data.records ?? []).map(
+        (record) => normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone)
+      )
     );
     const laps = (data.laps ?? []).map(
       (lap) => normalizeRow(lap, LAP_COLUMNS, timeZone)
@@ -22495,6 +22572,18 @@
     }
     return value == null ? "" : String(value);
   }
+  function formatDisplayTimestamp(value) {
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return value == null ? "" : String(value);
+    const parts = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true
+    }).formatToParts(date);
+    const get = (type) => parts.find((part) => part.type === type)?.value ?? "";
+    return `${get("hour")}:${get("minute")}:${get("second")} ${get("dayPeriod").toLowerCase()}`;
+  }
   function formatTimestamp(date, timeZone) {
     if (Number.isNaN(date.getTime())) return "";
     if (timeZone === "utc") return date.toISOString();
@@ -22593,6 +22682,1124 @@
     return value;
   }
 
+  // src/parse-activity.js
+  async function parseFitActivity(arrayBuffer) {
+    const parser = new FitParser({
+      force: true,
+      mode: "list",
+      speedUnit: "km/h",
+      lengthUnit: "m",
+      temperatureUnit: "celsius",
+      elapsedRecordField: true
+    });
+    const data = await parser.parseAsync(arrayBuffer);
+    const session = data.sessions?.[0] ?? {};
+    const sport = String(session.sport ?? data.sports?.[0]?.sport ?? data.records?.[0]?.activity_type ?? "");
+    const records = fillActivityHeartRate(
+      (data.records ?? []).filter((record) => record?.timestamp instanceof Date && !Number.isNaN(record.timestamp.getTime())).map((record) => ({
+        timestamp: record.timestamp,
+        time: record.timestamp.getTime(),
+        heartRate: finiteOrNull(record.heart_rate),
+        cadence: finiteOrNull(record.cadence),
+        speed: finiteOrNull(record.speed)
+      }))
+    );
+    return {
+      sport,
+      manufacturer: data.file_ids?.[0]?.manufacturer ?? "",
+      product: data.file_ids?.[0]?.product_name ?? data.file_ids?.[0]?.product ?? "",
+      start: records[0]?.timestamp ?? session.start_time ?? null,
+      end: records[records.length - 1]?.timestamp ?? session.timestamp ?? null,
+      records
+    };
+  }
+  function finiteOrNull(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+
+  // src/cadence-lock.js
+  var LOCK_TOLERANCE_BPM = 6;
+  var MIN_SECTION_SECONDS = 20;
+  var MIN_LOCKED_RATIO = 0.7;
+  var MAX_GAP_SECONDS = 3;
+  var MATCH_WINDOW_MS = 2e3;
+  var MIN_REPLACEMENT_DELTA_BPM = 8;
+  var MIN_REPORT_DELTA_BPM = 5;
+  var MIN_DISAGREEMENT_SECONDS = 10;
+  var MAX_SOURCE_LOCK_RATIO = 0.4;
+  function shouldReportCadenceLock(suggestion) {
+    return suggestion.deltaBpm == null || Math.abs(suggestion.deltaBpm) >= MIN_REPORT_DELTA_BPM;
+  }
+  function compareCadenceLock(target, source) {
+    const overlap = overlapRange(target.records, source.records);
+    const targetSections = detectCadenceLockSections(target);
+    const sourceSections = detectCadenceLockSections(source);
+    const suggestions = targetSections.map(
+      (section, index) => buildSuggestion({
+        id: `target-${index + 1}`,
+        lockedFile: "target",
+        section,
+        lockedActivity: target,
+        donorActivity: source
+      })
+    );
+    const reverse = sourceSections.map(
+      (section, index) => buildSuggestion({
+        id: `source-${index + 1}`,
+        lockedFile: "source",
+        section,
+        lockedActivity: source,
+        donorActivity: target
+      })
+    );
+    const targetDisagreements = detectHeartRateDisagreementSections(target, source, targetSections).map(
+      (section, index) => buildSuggestion({
+        id: `target-diff-${index + 1}`,
+        lockedFile: "target",
+        section,
+        lockedActivity: target,
+        donorActivity: source
+      })
+    );
+    const sourceDisagreements = detectHeartRateDisagreementSections(source, target, sourceSections).map(
+      (section, index) => buildSuggestion({
+        id: `source-diff-${index + 1}`,
+        lockedFile: "source",
+        section,
+        lockedActivity: source,
+        donorActivity: target
+      })
+    );
+    return {
+      overlap,
+      targetSections,
+      sourceSections,
+      suggestions: [...suggestions, ...reverse, ...targetDisagreements, ...sourceDisagreements].sort(
+        (a, b) => a.startMs - b.startMs
+      )
+    };
+  }
+  function detectCadenceLockSections(activity) {
+    const records = activity.records ?? [];
+    const flags = records.map((record) => lockMatch(record, activity.sport));
+    const sections = [];
+    let start = -1;
+    let lastLocked = -1;
+    for (let index = 0; index < records.length; index += 1) {
+      if (flags[index]) {
+        if (start < 0) start = index;
+        lastLocked = index;
+        continue;
+      }
+      if (start < 0) continue;
+      const gap = (records[index].time - records[lastLocked].time) / 1e3;
+      if (gap <= MAX_GAP_SECONDS) continue;
+      pushSection(sections, records, flags, start, lastLocked, activity.sport);
+      start = -1;
+      lastLocked = -1;
+    }
+    if (start >= 0) pushSection(sections, records, flags, start, lastLocked, activity.sport);
+    return sections;
+  }
+  function detectHeartRateDisagreementSections(target, source, lockSections = []) {
+    const records = target.records ?? [];
+    const flags = records.map((record) => heartRatesDisagree(record, source.records ?? []));
+    const sections = [];
+    let start = -1;
+    let lastDisagree = -1;
+    for (let index = 0; index < records.length; index += 1) {
+      if (flags[index]) {
+        if (start < 0) start = index;
+        lastDisagree = index;
+        continue;
+      }
+      if (start < 0) continue;
+      const gap = (records[index].time - records[lastDisagree].time) / 1e3;
+      if (gap <= MAX_GAP_SECONDS) continue;
+      pushDisagreementSections(sections, records, start, lastDisagree, lockSections, target.sport);
+      start = -1;
+      lastDisagree = -1;
+    }
+    if (start >= 0) pushDisagreementSections(sections, records, start, lastDisagree, lockSections, target.sport);
+    return sections;
+  }
+  function applyHeartRateFixes(targetRecords, donorRecords, suggestions, selectedIds) {
+    const selected = suggestions.filter(
+      (suggestion) => selectedIds.has(suggestion.id) && suggestion.canReplace && suggestion.lockedFile === "target"
+    );
+    return targetRecords.map((record) => {
+      const section = selected.find((item) => record.time >= item.startMs && record.time <= item.endMs);
+      if (!section) {
+        return { ...record, heartRateOriginal: record.heartRate, heartRateCorrected: false };
+      }
+      const donor = nearestRecord(donorRecords, record.time);
+      const donorHr = filledHeartRate(donor);
+      if (!donor || donorHr == null || !isPlausibleHeartRate(donorHr)) {
+        return { ...record, heartRateOriginal: record.heartRate, heartRateCorrected: false };
+      }
+      return {
+        ...record,
+        heartRateOriginal: record.heartRate,
+        heartRate: Math.round(donorHr),
+        heartRateCorrected: true
+      };
+    });
+  }
+  function lockMatch(record, sport) {
+    if (!isPlausibleHeartRate(record.heartRate) || !isUsefulCadence(record.cadence)) return null;
+    for (const target of cadenceTargets(record.cadence, sport)) {
+      if (Math.abs(record.heartRate - target.value) <= LOCK_TOLERANCE_BPM) {
+        return target;
+      }
+    }
+    return null;
+  }
+  function buildSuggestion({ id, lockedFile, section, lockedActivity, donorActivity }) {
+    const donorSamples = samplesInRange(donorActivity.records, section.startMs, section.endMs);
+    const donorHeartRates = donorSamples.map((record) => filledHeartRate(record)).filter(isPlausibleHeartRate);
+    const donorLockRatio = lockRatio(donorSamples, donorActivity.sport);
+    const lockedMedian = median(section.heartRates);
+    const donorMedian = median(donorHeartRates);
+    const coverage = donorCoverage(section, lockedActivity.records, donorActivity.records);
+    const delta = lockedMedian == null || donorMedian == null ? null : Math.abs(donorMedian - lockedMedian);
+    let reason = "";
+    let canReplace = true;
+    if (!overlapEnough(section, donorActivity.records)) {
+      canReplace = false;
+      reason = "The other file has no overlapping heart-rate samples for this section.";
+    } else if (coverage < 0.5) {
+      canReplace = false;
+      reason = "The other file is missing heart rate for most of this section.";
+    } else if (donorLockRatio >= MAX_SOURCE_LOCK_RATIO) {
+      canReplace = false;
+      reason = "The other file also looks cadence-locked in this section.";
+    } else if (section.kind === "heart_rate_difference") {
+      if (delta == null || delta <= MIN_REPORT_DELTA_BPM) {
+        canReplace = false;
+        reason = "The other file's heart rate is too close to treat as a correction.";
+      }
+    } else if (delta == null || delta < MIN_REPLACEMENT_DELTA_BPM) {
+      canReplace = false;
+      reason = "The other file's heart rate is too close to the locked values to treat as a correction.";
+    }
+    return {
+      id,
+      lockedFile,
+      start: section.start,
+      end: section.end,
+      startMs: section.startMs,
+      endMs: section.endMs,
+      duration_s: section.duration_s,
+      sampleCount: section.sampleCount,
+      kind: section.kind ?? "cadence_lock",
+      lockedRatio: section.lockedRatio,
+      lockKind: section.lockKind,
+      lockedMedianHr: lockedMedian,
+      lockedMedianCadence: median(section.cadences),
+      donorMedianHr: donorMedian,
+      donorCoverage: round2(coverage, 3),
+      donorLockRatio: round2(donorLockRatio, 3),
+      deltaBpm: delta == null ? null : round2(delta, 1),
+      canReplace,
+      reason,
+      lockedName: lockedActivity.name ?? "",
+      donorName: donorActivity.name ?? ""
+    };
+  }
+  function pushSection(sections, records, flags, start, end, sport) {
+    const slice = records.slice(start, end + 1);
+    const duration = (slice[slice.length - 1].time - slice[0].time) / 1e3;
+    if (duration < MIN_SECTION_SECONDS) return;
+    const lockedCount = flags.slice(start, end + 1).filter(Boolean).length;
+    const lockedRatio = lockedCount / slice.length;
+    if (lockedRatio < MIN_LOCKED_RATIO) return;
+    const kinds = flags.slice(start, end + 1).filter(Boolean).map((flag) => flag.kind);
+    sections.push({
+      start: slice[0].timestamp,
+      end: slice[slice.length - 1].timestamp,
+      startMs: slice[0].time,
+      endMs: slice[slice.length - 1].time,
+      duration_s: round2(duration, 1),
+      sampleCount: slice.length,
+      lockedRatio: round2(lockedRatio, 3),
+      lockKind: majority(kinds),
+      kind: "cadence_lock",
+      heartRates: slice.map((record) => record.heartRate).filter(isPlausibleHeartRate),
+      cadences: slice.map((record) => record.cadence).filter(isUsefulCadence),
+      sport
+    });
+  }
+  function pushDisagreementSections(sections, records, start, end, lockSections, sport) {
+    const pieces = subtractLockRanges(records, start, end, lockSections);
+    for (const piece of pieces) {
+      const slice = records.slice(piece.start, piece.end + 1);
+      const duration = (slice[slice.length - 1].time - slice[0].time) / 1e3;
+      if (duration <= MIN_DISAGREEMENT_SECONDS) continue;
+      sections.push({
+        start: slice[0].timestamp,
+        end: slice[slice.length - 1].timestamp,
+        startMs: slice[0].time,
+        endMs: slice[slice.length - 1].time,
+        duration_s: round2(duration, 1),
+        sampleCount: slice.length,
+        lockedRatio: 0,
+        lockKind: "heart_rate_difference",
+        kind: "heart_rate_difference",
+        heartRates: slice.map((record) => filledHeartRate(record) ?? record.heartRate).filter(isPlausibleHeartRate),
+        cadences: slice.map((record) => record.cadence).filter(isUsefulCadence),
+        sport
+      });
+    }
+  }
+  function subtractLockRanges(records, start, end, lockSections) {
+    const pieces = [];
+    let pieceStart = start;
+    for (let index = start; index <= end; index += 1) {
+      const covered = lockSections.some(
+        (section) => records[index].time >= section.startMs && records[index].time <= section.endMs
+      );
+      if (!covered) continue;
+      if (index > pieceStart) pieces.push({ start: pieceStart, end: index - 1 });
+      pieceStart = index + 1;
+    }
+    if (pieceStart <= end) pieces.push({ start: pieceStart, end });
+    return pieces;
+  }
+  function heartRatesDisagree(record, donorRecords) {
+    const heartRate = filledHeartRate(record) ?? record.heartRate;
+    if (!isPlausibleHeartRate(heartRate)) return false;
+    const donor = nearestRecord(donorRecords, record.time);
+    const donorHr = filledHeartRate(donor);
+    return isPlausibleHeartRate(donorHr) && Math.abs(heartRate - donorHr) > MIN_REPORT_DELTA_BPM;
+  }
+  function cadenceTargets(cadence, sport) {
+    const targets = [{ value: cadence, kind: "cadence" }];
+    if (cadence <= 120 && (isFootSport(sport) || cadence <= 110)) {
+      targets.push({ value: cadence * 2, kind: "double_cadence" });
+    }
+    return targets;
+  }
+  function isFootSport(sport) {
+    return /run|walk|hik|trail/i.test(String(sport ?? ""));
+  }
+  function isUsefulCadence(cadence) {
+    return Number.isFinite(cadence) && cadence >= 50 && cadence <= 220;
+  }
+  function isPlausibleHeartRate(heartRate) {
+    return Number.isFinite(heartRate) && heartRate >= 40 && heartRate <= 220;
+  }
+  function lockRatio(records, sport) {
+    if (records.length === 0) return 0;
+    return records.filter((record) => lockMatch(record, sport)).length / records.length;
+  }
+  function samplesInRange(records, startMs, endMs) {
+    return records.filter((record) => record.time >= startMs - MATCH_WINDOW_MS && record.time <= endMs + MATCH_WINDOW_MS);
+  }
+  function nearestRecord(records, time) {
+    if (records.length === 0) return null;
+    let best = records[0];
+    let bestDelta = Math.abs(best.time - time);
+    for (const record of records) {
+      const delta = Math.abs(record.time - time);
+      if (delta < bestDelta) {
+        best = record;
+        bestDelta = delta;
+      }
+    }
+    return bestDelta <= MATCH_WINDOW_MS ? best : null;
+  }
+  function overlapRange(left, right) {
+    if (left.length === 0 || right.length === 0) {
+      return { overlap_s: 0, start: null, end: null };
+    }
+    const startMs = Math.max(left[0].time, right[0].time);
+    const endMs = Math.min(left[left.length - 1].time, right[right.length - 1].time);
+    return {
+      overlap_s: endMs > startMs ? round2((endMs - startMs) / 1e3, 1) : 0,
+      start: endMs > startMs ? new Date(startMs) : null,
+      end: endMs > startMs ? new Date(endMs) : null
+    };
+  }
+  function overlapEnough(section, donorRecords) {
+    return samplesInRange(donorRecords, section.startMs, section.endMs).some(
+      (record) => isPlausibleHeartRate(filledHeartRate(record))
+    );
+  }
+  function donorCoverage(section, lockedRecords, donorRecords) {
+    const locked = lockedRecords.filter((record) => record.time >= section.startMs && record.time <= section.endMs);
+    if (locked.length === 0) return 0;
+    const covered = locked.filter((record) => {
+      const donor = nearestRecord(donorRecords, record.time);
+      return donor != null && isPlausibleHeartRate(filledHeartRate(donor));
+    }).length;
+    return covered / locked.length;
+  }
+  function median(values) {
+    if (!values.length) return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+  }
+  function majority(values) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "cadence";
+  }
+  function round2(value, digits) {
+    const factor = 10 ** digits;
+    return Math.round(value * factor) / factor;
+  }
+
+  // src/chart.js
+  var SERIES = [
+    { key: "heartRate", label: "Heart rate", unit: "bpm", color: "#8d2f2f" },
+    { key: "pace", label: "Pace", unit: "min/km", color: "#2f5d8d", invert: true },
+    { key: "cadence", label: "Cadence", unit: "rpm", color: "#6b4c9a" }
+  ];
+  var COMPARE_COLOR = "#c47b2b";
+  var COMPARE_KEYS = {
+    heartRate: "compareHeartRate",
+    pace: "comparePace",
+    cadence: "compareCadence"
+  };
+  var ELEVATION_SERIES = { key: "elevation", label: "Elevation", unit: "m", color: "#215c45" };
+  var MAX_POINTS = 900;
+  function renderActivityChart(rows, options2 = {}) {
+    const wrap = document.createElement("div");
+    wrap.className = "chart-wrap";
+    const sync = options2.compareRows ? options2.sync : null;
+    const points = downsample(toPoints(rows, options2.compareRows, sync));
+    const available = SERIES.filter(
+      (series) => points.some((point) => point[series.key] != null || point[COMPARE_KEYS[series.key]] != null)
+    );
+    if (!available.some((series) => series.key === "heartRate") && points.some((point) => point.elevation != null)) {
+      available.unshift({ ...ELEVATION_SERIES, shadeOnly: true });
+    }
+    const compareLabel = options2.compareRows ? options2.compareLabel ?? "Second file" : null;
+    const compareSeries = new Set(
+      SERIES.filter((series) => points.some((point) => point[COMPARE_KEYS[series.key]] != null)).map((series) => series.key)
+    );
+    const highlightRanges = Array.isArray(options2.highlightRanges) ? options2.highlightRanges : [];
+    const heading = document.createElement("div");
+    heading.className = "chart-head";
+    heading.innerHTML = `<h3>Activity graph</h3>`;
+    const legend = document.createElement("div");
+    legend.className = "chart-legend";
+    for (const series of available) {
+      const item = document.createElement("span");
+      item.innerHTML = series.key === "elevation" || series.key === "heartRate" && points.some((point) => point.elevation != null) ? `<i class="shade" style="background:${ELEVATION_SERIES.color}"></i>Elevation shade` : `<i style="background:${series.color}"></i>${series.label}`;
+      if (series.key === "heartRate" && points.some((point) => point.elevation != null)) {
+        legend.appendChild(item);
+        const hr = document.createElement("span");
+        hr.innerHTML = `<i style="background:${series.color}"></i>${series.label}`;
+        legend.appendChild(hr);
+      } else {
+        legend.appendChild(item);
+      }
+      if (compareSeries.has(series.key)) {
+        const compareItem = document.createElement("span");
+        compareItem.innerHTML = `<i style="background:${COMPARE_COLOR}"></i>${escapeHtml(compareLabel)} ${series.label.toLowerCase()}`;
+        legend.appendChild(compareItem);
+      }
+      if (series.key === "heartRate" && highlightRanges.some((range) => range.selected)) {
+        const selectedItem = document.createElement("span");
+        selectedItem.innerHTML = `<i class="shade selected"></i>Selected for replacement`;
+        legend.appendChild(selectedItem);
+      }
+    }
+    heading.appendChild(legend);
+    wrap.appendChild(heading);
+    if (sync) {
+      const note = document.createElement("p");
+      note.className = "chart-sync";
+      note.textContent = syncSummary(sync);
+      wrap.appendChild(note);
+    }
+    if (rows.some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true") || (options2.compareRows ?? []).some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true")) {
+      const fillNote = document.createElement("p");
+      fillNote.className = "chart-sync";
+      fillNote.textContent = "Missing heart-rate samples are connected with a linear line from the previous and next recorded values.";
+      wrap.appendChild(fillNote);
+    }
+    if (points.length === 0 || available.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "empty";
+      empty.textContent = "No heart rate, pace, cadence, or elevation samples to graph.";
+      wrap.appendChild(empty);
+      return wrap;
+    }
+    const svgNS = "http://www.w3.org/2000/svg";
+    const width = 920;
+    const panelHeight = 132;
+    const gap = 18;
+    const hasElevationShade = points.some((point) => point.elevation != null);
+    const pad = { top: 28, right: hasElevationShade ? 52 : 18, bottom: 28, left: 58 };
+    const height = pad.top + available.length * panelHeight + (available.length - 1) * gap + 8;
+    const plotWidth = width - pad.left - pad.right;
+    const plotHeight = panelHeight - pad.top - pad.bottom;
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Heart rate, elevation, and pace graphs");
+    svg.classList.add("activity-chart");
+    const xMin = points[0].elapsed;
+    const xMax = points[points.length - 1].elapsed || 1;
+    const xScale = (elapsed) => pad.left + (elapsed - xMin) / Math.max(xMax - xMin, 1) * plotWidth;
+    const panels = available.map((series, index) => {
+      const top = pad.top + index * (panelHeight + gap);
+      const scale = valueScale(points, series, top, plotHeight);
+      drawPanel(
+        svg,
+        svgNS,
+        series,
+        points,
+        pad,
+        plotWidth,
+        plotHeight,
+        top,
+        xMin,
+        xMax,
+        xScale,
+        scale,
+        hasElevationShade,
+        series.key === "heartRate" ? highlightRanges : []
+      );
+      return { series, top, scale };
+    });
+    const hoverLines = panels.map(({ top }) => {
+      const line = document.createElementNS(svgNS, "line");
+      line.setAttribute("y1", String(top));
+      line.setAttribute("y2", String(top + plotHeight));
+      line.setAttribute("stroke", "#5d675c");
+      line.setAttribute("stroke-dasharray", "3 3");
+      line.setAttribute("visibility", "hidden");
+      svg.appendChild(line);
+      return line;
+    });
+    const hoverDots = panels.map(({ series }) => {
+      const dot = document.createElementNS(svgNS, "circle");
+      dot.setAttribute("r", "5");
+      dot.setAttribute("fill", series.color);
+      dot.setAttribute("stroke", "#fffdf8");
+      dot.setAttribute("stroke-width", "2");
+      dot.setAttribute("visibility", "hidden");
+      svg.appendChild(dot);
+      return dot;
+    });
+    const compareHoverDots = panels.map(() => {
+      const dot = document.createElementNS(svgNS, "circle");
+      dot.setAttribute("r", "4.5");
+      dot.setAttribute("fill", COMPARE_COLOR);
+      dot.setAttribute("stroke", "#fffdf8");
+      dot.setAttribute("stroke-width", "2");
+      dot.setAttribute("visibility", "hidden");
+      svg.appendChild(dot);
+      return dot;
+    });
+    wrap.appendChild(svg);
+    const tooltip = document.createElement("div");
+    tooltip.className = "chart-tooltip";
+    tooltip.hidden = true;
+    wrap.appendChild(tooltip);
+    const formatTime = options2.formatTime ?? ((value) => value);
+    svg.addEventListener("mousemove", (event) => {
+      const rect = svg.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width * width;
+      const point = nearestPoint(points, x, xScale);
+      if (!point) return;
+      const px = xScale(point.elapsed);
+      hoverLines.forEach((line) => {
+        line.setAttribute("x1", String(px));
+        line.setAttribute("x2", String(px));
+        line.setAttribute("visibility", "visible");
+      });
+      panels.forEach(({ series, scale }, index) => {
+        placeHoverDot(hoverDots[index], point[series.key], px, scale);
+        placeHoverDot(compareHoverDots[index], point[COMPARE_KEYS[series.key]], px, scale);
+      });
+      tooltip.hidden = false;
+      tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries);
+      const wrapRect = wrap.getBoundingClientRect();
+      const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - 240);
+      const top = Math.max(event.clientY - wrapRect.top - 18, 8);
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
+    });
+    svg.addEventListener("mouseleave", () => {
+      hoverLines.forEach((line) => line.setAttribute("visibility", "hidden"));
+      hoverDots.forEach((dot) => dot.setAttribute("visibility", "hidden"));
+      compareHoverDots.forEach((dot) => dot.setAttribute("visibility", "hidden"));
+      tooltip.hidden = true;
+    });
+    if (typeof options2.onToggleSection === "function" && highlightRanges.length > 0) {
+      svg.addEventListener("click", (event) => {
+        const rect = svg.getBoundingClientRect();
+        const x = (event.clientX - rect.left) / rect.width * width;
+        const point = nearestPoint(points, x, xScale);
+        if (!point || !Number.isFinite(point.time)) return;
+        const range = highlightRanges.find(
+          (item) => item.canReplace !== false && point.time >= item.startMs && point.time <= item.endMs
+        );
+        if (range) options2.onToggleSection(range.id);
+      });
+    }
+    return wrap;
+  }
+  function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade, highlightRanges = []) {
+    const values = seriesValues(points, series);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const shadeElevation = hasElevationShade && (series.key === "heartRate" || series.shadeOnly);
+    const title = document.createElementNS(svgNS, "text");
+    title.setAttribute("x", String(pad.left));
+    title.setAttribute("y", String(top - 12));
+    title.setAttribute("fill", series.color);
+    title.setAttribute("font-size", "12");
+    title.setAttribute("font-weight", "700");
+    title.textContent = series.shadeOnly ? "Elevation shade (m)" : shadeElevation ? `${series.label} (${series.unit}) with elevation shade` : `${series.label} (${series.unit})`;
+    svg.appendChild(title);
+    if (shadeElevation) {
+      drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale);
+    }
+    if (highlightRanges.length > 0) {
+      drawSelectionHighlights(svg, svgNS, highlightRanges, points, plotHeight, top, xScale);
+    }
+    if (series.shadeOnly) {
+      drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale);
+      return;
+    }
+    for (let i = 0; i <= 2; i += 1) {
+      const y = top + plotHeight * i / 2;
+      const line = document.createElementNS(svgNS, "line");
+      line.setAttribute("x1", String(pad.left));
+      line.setAttribute("x2", String(pad.left + plotWidth));
+      line.setAttribute("y1", String(y));
+      line.setAttribute("y2", String(y));
+      line.setAttribute("stroke", "#e4dccf");
+      svg.appendChild(line);
+      const value = series.invert ? min + (max - min) * i / 2 : max - (max - min) * i / 2;
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("x", String(pad.left - 8));
+      label.setAttribute("y", String(y + 4));
+      label.setAttribute("text-anchor", "end");
+      label.setAttribute("fill", "#5d675c");
+      label.setAttribute("font-size", "11");
+      label.textContent = formatValue(value, series.key);
+      svg.appendChild(label);
+    }
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", linePath(points, series.key, xScale, yScale));
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", series.color);
+    path.setAttribute("stroke-width", "3");
+    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("stroke-linecap", "round");
+    svg.appendChild(path);
+    const compareKey = COMPARE_KEYS[series.key];
+    if (compareKey && points.some((point) => point[compareKey] != null)) {
+      const comparePath = document.createElementNS(svgNS, "path");
+      comparePath.setAttribute("d", linePath(points, compareKey, xScale, yScale));
+      comparePath.setAttribute("fill", "none");
+      comparePath.setAttribute("stroke", COMPARE_COLOR);
+      comparePath.setAttribute("stroke-width", "2.5");
+      comparePath.setAttribute("stroke-linejoin", "round");
+      comparePath.setAttribute("stroke-linecap", "round");
+      svg.appendChild(comparePath);
+    }
+    drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale);
+  }
+  function drawSelectionHighlights(svg, svgNS, ranges, points, plotHeight, top, xScale) {
+    for (const range of ranges) {
+      const startElapsed = elapsedForTime(points, range.startMs);
+      const endElapsed = elapsedForTime(points, range.endMs);
+      if (startElapsed == null || endElapsed == null) continue;
+      const x1 = xScale(Math.min(startElapsed, endElapsed));
+      const x2 = xScale(Math.max(startElapsed, endElapsed));
+      const rect = document.createElementNS(svgNS, "rect");
+      rect.setAttribute("x", String(x1));
+      rect.setAttribute("y", String(top));
+      rect.setAttribute("width", String(Math.max(x2 - x1, 8)));
+      rect.setAttribute("height", String(plotHeight));
+      rect.setAttribute("class", range.selected ? "chart-selection is-selected" : "chart-selection");
+      rect.setAttribute("data-section-id", range.id);
+      rect.setAttribute("data-selected", range.selected ? "true" : "false");
+      svg.appendChild(rect);
+    }
+  }
+  function elapsedForTime(points, time) {
+    if (!points.length || !Number.isFinite(time)) return null;
+    let best = points[0];
+    let bestDelta = Math.abs((best.time ?? 0) - time);
+    for (const point of points) {
+      if (!Number.isFinite(point.time)) continue;
+      const delta = Math.abs(point.time - time);
+      if (delta < bestDelta) {
+        best = point;
+        bestDelta = delta;
+      }
+    }
+    if (bestDelta > 5e3 && Number.isFinite(points[0].time)) {
+      return points[0].elapsed + (time - points[0].time) / 1e3;
+    }
+    return best.elapsed;
+  }
+  function drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale) {
+    for (let i = 0; i <= 4; i += 1) {
+      const elapsed = xMin + (xMax - xMin) * i / 4;
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("x", String(xScale(elapsed)));
+      label.setAttribute("y", String(top + plotHeight + 18));
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("fill", "#5d675c");
+      label.setAttribute("font-size", "11");
+      label.textContent = formatElapsed(elapsed);
+      svg.appendChild(label);
+    }
+  }
+  function drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale) {
+    const elevationSeries = ELEVATION_SERIES;
+    const elevations = points.map((point) => point.elevation).filter((value) => value != null);
+    let min = Math.min(...elevations);
+    let max = Math.max(...elevations);
+    if (min === max) {
+      min -= 1;
+      max += 1;
+    }
+    const padRange = (max - min) * 0.08;
+    min -= padRange;
+    max += padRange;
+    const yScale = valueScale(points, elevationSeries, top, plotHeight);
+    const baseline = top + plotHeight;
+    const gradientId = `elevation-shade-${crypto.randomUUID()}`;
+    const defs = document.createElementNS(svgNS, "defs");
+    const gradient = document.createElementNS(svgNS, "linearGradient");
+    gradient.setAttribute("id", gradientId);
+    gradient.setAttribute("x1", "0");
+    gradient.setAttribute("x2", "0");
+    gradient.setAttribute("y1", "0");
+    gradient.setAttribute("y2", "1");
+    const high = document.createElementNS(svgNS, "stop");
+    high.setAttribute("offset", "0%");
+    high.setAttribute("stop-color", "#1f7a4d");
+    high.setAttribute("stop-opacity", "0.55");
+    const low = document.createElementNS(svgNS, "stop");
+    low.setAttribute("offset", "100%");
+    low.setAttribute("stop-color", "#cfe6d6");
+    low.setAttribute("stop-opacity", "0.35");
+    gradient.append(high, low);
+    defs.appendChild(gradient);
+    svg.appendChild(defs);
+    const area = document.createElementNS(svgNS, "path");
+    area.setAttribute("d", areaPath(points, "elevation", xScale, yScale, baseline));
+    area.setAttribute("fill", `url(#${gradientId})`);
+    area.setAttribute("stroke", "#215c45");
+    area.setAttribute("stroke-width", "1.25");
+    area.setAttribute("stroke-opacity", "0.7");
+    svg.appendChild(area);
+    for (let i = 0; i <= 2; i += 1) {
+      const y = top + plotHeight * i / 2;
+      const value = max - (max - min) * i / 2;
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("x", String(pad.left + plotWidth + 8));
+      label.setAttribute("y", String(y + 4));
+      label.setAttribute("text-anchor", "start");
+      label.setAttribute("fill", "#215c45");
+      label.setAttribute("font-size", "11");
+      label.textContent = `${value.toFixed(1)} m`;
+      svg.appendChild(label);
+    }
+  }
+  function areaPath(points, key, xScale, yScale, baseline) {
+    const segments = [];
+    let current = [];
+    for (const point of points) {
+      const value = point[key];
+      if (value == null) {
+        if (current.length > 0) segments.push(current);
+        current = [];
+        continue;
+      }
+      current.push(point);
+    }
+    if (current.length > 0) segments.push(current);
+    return segments.map((segment) => {
+      const start = segment[0];
+      const end = segment[segment.length - 1];
+      const line = segment.map((point, index) => `${index === 0 ? "M" : "L"}${xScale(point.elapsed).toFixed(2)} ${yScale(point[key]).toFixed(2)}`).join(" ");
+      return `${line} L${xScale(end.elapsed).toFixed(2)} ${baseline.toFixed(2)} L${xScale(start.elapsed).toFixed(2)} ${baseline.toFixed(2)} Z`;
+    }).join(" ");
+  }
+  function toPoints(rows, compareRows, sync) {
+    const compare = sync?.secondary ?? [];
+    const start = Date.parse(rows[0]?.timestamp) || 0;
+    return rows.map((row, index) => {
+      const time = Date.parse(row.timestamp);
+      const match = compare.length && Number.isFinite(time) ? nearestCompare(compare, time) : null;
+      const latitude = numberOrNull(row.latitude);
+      const longitude = numberOrNull(row.longitude);
+      return {
+        index,
+        timestamp: row.timestamp ?? "",
+        time,
+        elapsed: numberOrNull(row.elapsed_time_s) ?? (Number.isFinite(time) ? (time - start) / 1e3 : index),
+        heartRate: numberOrNull(row.heart_rate_filled_bpm) ?? numberOrNull(row.heart_rate_bpm),
+        heartRateInterpolated: row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true",
+        compareHeartRate: match?.heartRate ?? null,
+        elevation: numberOrNull(row.enhanced_altitude_m) ?? numberOrNull(row.altitude_m),
+        pace: usefulPace(row.pace_min_per_km),
+        comparePace: usefulPace(match?.pace),
+        cadence: usefulCadence(row.cadence),
+        compareCadence: usefulCadence(match?.cadence),
+        latitude,
+        longitude,
+        compareLatitude: match?.latitude ?? null,
+        compareLongitude: match?.longitude ?? null,
+        gpsDistance: gpsDistanceOrNull(latitude, longitude, match?.latitude, match?.longitude)
+      };
+    }).filter(
+      (point) => point.heartRate != null || point.compareHeartRate != null || point.elevation != null || point.pace != null || point.comparePace != null || point.cadence != null || point.compareCadence != null
+    );
+  }
+  function nearestCompare(rows, time) {
+    if (!rows.length) return null;
+    let low = 0;
+    let high = rows.length - 1;
+    while (low < high) {
+      const mid = low + high >> 1;
+      if (rows[mid].time < time) low = mid + 1;
+      else high = mid;
+    }
+    let best = rows[low];
+    let bestDelta = Math.abs(best.time - time);
+    if (low > 0) {
+      const previousDelta = Math.abs(rows[low - 1].time - time);
+      if (previousDelta <= bestDelta) {
+        best = rows[low - 1];
+        bestDelta = previousDelta;
+      }
+    }
+    return bestDelta <= 3e3 ? best : null;
+  }
+  function downsample(points) {
+    if (points.length <= MAX_POINTS) return points;
+    const sampled = [];
+    const last = points.length - 1;
+    for (let i = 0; i < MAX_POINTS; i += 1) {
+      sampled.push(points[Math.round(i * last / (MAX_POINTS - 1))]);
+    }
+    return sampled;
+  }
+  function valueScale(points, series, top, plotHeight) {
+    const values = seriesValues(points, series);
+    let min = Math.min(...values);
+    let max = Math.max(...values);
+    if (min === max) {
+      min -= 1;
+      max += 1;
+    }
+    const pad = (max - min) * 0.08;
+    min -= pad;
+    max += pad;
+    return (value) => {
+      const ratio = (value - min) / (max - min);
+      const y = series.invert ? ratio : 1 - ratio;
+      return top + y * plotHeight;
+    };
+  }
+  function linePath(points, key, xScale, yScale) {
+    let path = "";
+    let drawing = false;
+    for (const point of points) {
+      const value = point[key];
+      if (value == null) {
+        drawing = false;
+        continue;
+      }
+      const command = drawing ? "L" : "M";
+      path += `${command}${xScale(point.elapsed).toFixed(2)} ${yScale(value).toFixed(2)} `;
+      drawing = true;
+    }
+    return path.trim();
+  }
+  function nearestPoint(points, x, xScale) {
+    let best = points[0];
+    let bestDelta = Infinity;
+    for (const point of points) {
+      const delta = Math.abs(xScale(point.elapsed) - x);
+      if (delta < bestDelta) {
+        best = point;
+        bestDelta = delta;
+      }
+    }
+    return best;
+  }
+  function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries) {
+    const rows = [
+      `<strong>${escapeHtml(formatTime(point.timestamp))}</strong>`,
+      `<span>Activity elapsed time: ${escapeHtml(formatElapsed(point.elapsed))}</span>`
+    ];
+    for (const series of seriesList) {
+      if (series.shadeOnly) {
+        rows.push(`<span><i class="shade" style="background:${series.color}"></i>Elevation: ${point.elevation == null ? "n/a" : `${point.elevation.toFixed(1)} m`}</span>`);
+        continue;
+      }
+      const value = point[series.key];
+      rows.push(
+        `<span><i style="background:${series.color}"></i>${series.label}: ${value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`}</span>`
+      );
+      if (series.key === "heartRate" && point.elevation != null) {
+        rows.push(`<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`);
+      }
+      const compareKey = COMPARE_KEYS[series.key];
+      if (compareKey && compareSeries.has(series.key)) {
+        const compareValue = point[compareKey];
+        rows.push(
+          `<span><i style="background:${COMPARE_COLOR}"></i>${escapeHtml(compareLabel ?? "Second file")} ${series.label.toLowerCase()}: ${compareValue == null ? "n/a" : `${formatValue(compareValue, series.key)} ${series.unit}`}</span>`
+        );
+      }
+    }
+    if (point.latitude != null && point.longitude != null) {
+      rows.push(`<span>GPS ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
+    }
+    if (point.compareLatitude != null && point.compareLongitude != null) {
+      rows.push(`<span>Second GPS ${point.compareLatitude.toFixed(5)}, ${point.compareLongitude.toFixed(5)}</span>`);
+    }
+    if (point.gpsDistance != null) {
+      rows.push(`<span>GPS difference ${point.gpsDistance.toFixed(1)} m</span>`);
+    }
+    return rows.join("");
+  }
+  function seriesValues(points, series) {
+    const values = points.map((point) => point[series.key]).filter((value) => value != null);
+    const compareKey = COMPARE_KEYS[series.key];
+    if (compareKey) {
+      values.push(...points.map((point) => point[compareKey]).filter((value) => value != null));
+    }
+    if (series.shadeOnly) {
+      values.push(...points.map((point) => point.elevation).filter((value) => value != null));
+    }
+    return values;
+  }
+  function syncSummary(sync) {
+    const shift = sync.offsetMs === 0 ? "Time sync: files already aligned by timestamp" : `Time sync: shifted second file by ${formatOffset2(sync.offsetMs)} using ${sync.method === "gps" ? "GPS" : "start time"}`;
+    return `${shift}. ${sync.gps.message}`;
+  }
+  function formatOffset2(offsetMs) {
+    const seconds = Math.round(offsetMs / 1e3);
+    const sign = seconds > 0 ? "+" : "";
+    return `${sign}${seconds} s`;
+  }
+  function gpsDistanceOrNull(lat1, lon1, lat2, lon2) {
+    if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null;
+    const toRad = (value) => value * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 6371e3 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+  function usefulCadence(value) {
+    const cadence = numberOrNull(value);
+    return cadence != null && cadence > 0 ? cadence : null;
+  }
+  function formatValue(value, key) {
+    if (key === "pace") return formatPace(value);
+    if (key === "heartRate") return Number.isInteger(value) ? String(value) : value.toFixed(1);
+    return value.toFixed(1);
+  }
+  function formatPace(pace) {
+    const minutes = Math.floor(pace);
+    const seconds = Math.round((pace - minutes) * 60);
+    return `${minutes}:${String(seconds).padStart(2, "0")}`;
+  }
+  function formatElapsed(seconds) {
+    const total = Math.max(0, Math.round(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor(total % 3600 / 60);
+    const secs = total % 60;
+    if (hours > 0) {
+      return `${hours}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
+    return `${minutes}:${String(secs).padStart(2, "0")}`;
+  }
+  function placeHoverDot(dot, value, px, scale) {
+    if (value == null) {
+      dot.setAttribute("visibility", "hidden");
+      return;
+    }
+    dot.setAttribute("cx", String(px));
+    dot.setAttribute("cy", String(scale(value)));
+    dot.setAttribute("visibility", "visible");
+  }
+  function usefulPace(value) {
+    const pace = numberOrNull(value);
+    if (pace == null || pace <= 0 || pace > 30) return null;
+    return pace;
+  }
+  function numberOrNull(value) {
+    if (value === "" || value == null) return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+  function escapeHtml(value) {
+    return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  }
+
+  // src/sync-activities.js
+  var MATCH_WINDOW_MS2 = 3e3;
+  var SEARCH_RANGE_MS = 15 * 60 * 1e3;
+  var COARSE_STEP_MS = 5e3;
+  var FINE_STEP_MS = 1e3;
+  var GPS_MATCH_METERS = 40;
+  var GPS_ALIGNED_METERS = 15;
+  function syncActivityRows(primaryRows, secondaryRows) {
+    const primary = normalizeRows(primaryRows);
+    const secondary = normalizeRows(secondaryRows);
+    const primaryGps = primary.filter(hasGps);
+    const secondaryGps = secondary.filter(hasGps);
+    let offsetMs = 0;
+    let method = "timestamp";
+    if (primaryGps.length >= 5 && secondaryGps.length >= 5) {
+      const timestampDistance = medianGpsDistance(primaryGps, secondaryGps, 0);
+      if (!Number.isFinite(timestampDistance) || timestampDistance > GPS_ALIGNED_METERS) {
+        const gpsOffset = estimateGpsOffset(primaryGps, secondaryGps);
+        const gpsDistance = medianGpsDistance(primaryGps, secondaryGps, gpsOffset);
+        if (Number.isFinite(gpsDistance) && (gpsDistance + 5 < timestampDistance || timestampDistance > 80)) {
+          offsetMs = gpsOffset;
+          method = "gps";
+        }
+      }
+    } else if (!rangesOverlap(primary, secondary)) {
+      offsetMs = (primary[0]?.time ?? 0) - (secondary[0]?.time ?? 0);
+      method = "start";
+    }
+    return {
+      offsetMs,
+      method,
+      gps: summarizeGps(primaryGps, secondaryGps, offsetMs),
+      secondary: secondary.map((row) => ({ ...row, time: row.time + offsetMs }))
+    };
+  }
+  function nearestSyncedRow(rows, time, windowMs = MATCH_WINDOW_MS2) {
+    if (!rows.length) return null;
+    let low = 0;
+    let high = rows.length - 1;
+    while (low < high) {
+      const mid = low + high >> 1;
+      if (rows[mid].time < time) low = mid + 1;
+      else high = mid;
+    }
+    let best = rows[low];
+    let bestDelta = Math.abs(best.time - time);
+    if (low > 0) {
+      const previousDelta = Math.abs(rows[low - 1].time - time);
+      if (previousDelta <= bestDelta) {
+        best = rows[low - 1];
+        bestDelta = previousDelta;
+      }
+    }
+    return bestDelta <= windowMs ? best : null;
+  }
+  function gpsDistanceMeters(lat1, lon1, lat2, lon2) {
+    const toRad = (value) => value * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 6371e3 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+  function normalizeRows(rows) {
+    return rows.map((row) => {
+      const time = row.time ?? Date.parse(row.timestamp);
+      return {
+        time,
+        timestamp: row.timestamp ?? "",
+        latitude: numberOrNull2(row.latitude ?? row.position_lat),
+        longitude: numberOrNull2(row.longitude ?? row.position_long),
+        heartRate: numberOrNull2(row.heart_rate_filled_bpm ?? row.filledHeartRate ?? row.heart_rate_bpm ?? row.heartRate),
+        pace: numberOrNull2(row.pace_min_per_km ?? row.pace),
+        cadence: numberOrNull2(row.cadence)
+      };
+    }).filter((row) => Number.isFinite(row.time)).sort((left, right) => left.time - right.time);
+  }
+  function estimateGpsOffset(primaryGps, secondaryGps) {
+    let bestOffset = 0;
+    let bestScore = Infinity;
+    for (let offset = -SEARCH_RANGE_MS; offset <= SEARCH_RANGE_MS; offset += COARSE_STEP_MS) {
+      const score = medianGpsDistance(primaryGps, secondaryGps, offset);
+      if (score < bestScore - 0.05 || Math.abs(score - bestScore) <= 0.05 && Math.abs(offset) < Math.abs(bestOffset)) {
+        bestScore = score;
+        bestOffset = offset;
+      }
+    }
+    for (let offset = bestOffset - COARSE_STEP_MS; offset <= bestOffset + COARSE_STEP_MS; offset += FINE_STEP_MS) {
+      const score = medianGpsDistance(primaryGps, secondaryGps, offset);
+      if (score < bestScore - 0.05 || Math.abs(score - bestScore) <= 0.05 && Math.abs(offset) < Math.abs(bestOffset)) {
+        bestScore = score;
+        bestOffset = offset;
+      }
+    }
+    return bestOffset;
+  }
+  function medianGpsDistance(primaryGps, secondaryGps, offsetMs) {
+    const distances = [];
+    for (const point of primaryGps) {
+      const match = nearestSyncedRow(secondaryGps, point.time - offsetMs, 1500);
+      if (!match) continue;
+      distances.push(gpsDistanceMeters(point.latitude, point.longitude, match.latitude, match.longitude));
+    }
+    if (distances.length < 5) return Infinity;
+    distances.sort((a, b) => a - b);
+    return distances[Math.floor(distances.length / 2)];
+  }
+  function summarizeGps(primaryGps, secondaryGps, offsetMs) {
+    if (primaryGps.length === 0 || secondaryGps.length === 0) {
+      return {
+        available: false,
+        matched: 0,
+        median_m: null,
+        status: "unavailable",
+        message: "GPS check unavailable: one or both files have no coordinates."
+      };
+    }
+    const distances = [];
+    for (const point of primaryGps) {
+      const match = nearestSyncedRow(secondaryGps, point.time - offsetMs, 1500);
+      if (!match) continue;
+      distances.push(gpsDistanceMeters(point.latitude, point.longitude, match.latitude, match.longitude));
+    }
+    if (distances.length === 0) {
+      return {
+        available: true,
+        matched: 0,
+        median_m: null,
+        status: "unmatched",
+        message: "GPS check found no overlapping coordinates after time sync."
+      };
+    }
+    distances.sort((a, b) => a - b);
+    const median2 = distances[Math.floor(distances.length / 2)];
+    const status = median2 <= GPS_MATCH_METERS ? "matched" : "mismatch";
+    return {
+      available: true,
+      matched: distances.length,
+      median_m: Math.round(median2 * 10) / 10,
+      status,
+      message: status === "matched" ? `GPS check matched ${distances.length} points, median ${median2.toFixed(1)} m apart.` : `GPS check differs: median ${median2.toFixed(1)} m apart across ${distances.length} points.`
+    };
+  }
+  function rangesOverlap(primary, secondary) {
+    if (!primary.length || !secondary.length) return false;
+    return primary[0].time <= secondary[secondary.length - 1].time && secondary[0].time <= primary[primary.length - 1].time;
+  }
+  function hasGps(row) {
+    return Number.isFinite(row.latitude) && Number.isFinite(row.longitude);
+  }
+  function numberOrNull2(value) {
+    if (value === "" || value == null) return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+
   // src/app.js
   var dropzone = document.querySelector("#dropzone");
   var fileInput = document.querySelector("#file-input");
@@ -22601,8 +23808,13 @@
   var statusEl = document.querySelector("#status");
   var timeZoneSelect = document.querySelector("#timezone");
   var clearBtn = document.querySelector("#clear-btn");
+  var modeButtons = [...document.querySelectorAll("[data-mode]")];
+  var dropTitle = document.querySelector("#drop-title");
+  var dropCopy = document.querySelector("#drop-copy");
   var state = {
-    items: []
+    mode: "convert",
+    items: [],
+    compare: null
   };
   browseBtn.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", () => {
@@ -22611,19 +23823,30 @@
   });
   clearBtn.addEventListener("click", () => {
     state.items = [];
+    state.compare = null;
     render();
   });
   timeZoneSelect.addEventListener("change", async () => {
-    if (state.items.length === 0) return;
+    if (state.items.length === 0 && !state.compare) return;
     setStatus("Updating timestamps\u2026");
     for (const item of state.items) {
       if (!item.buffer) continue;
       item.result = await convertFit(item.buffer, { timeZone: timeZoneSelect.value });
       item.error = "";
     }
+    if (state.compare?.target?.buffer) {
+      await rebuildCompare();
+    }
     setStatus("");
     render();
   });
+  for (const button of modeButtons) {
+    button.addEventListener("click", () => {
+      state.mode = button.dataset.mode;
+      updateModeCopy();
+      render();
+    });
+  }
   ["dragenter", "dragover"].forEach((eventName) => {
     dropzone.addEventListener(eventName, (event) => {
       event.preventDefault();
@@ -22639,10 +23862,15 @@
   dropzone.addEventListener("drop", (event) => {
     handleFiles(event.dataTransfer.files);
   });
+  updateModeCopy();
   async function handleFiles(fileList) {
     const files = [...fileList].filter((file) => /\.fit$/i.test(file.name));
     if (files.length === 0) {
       setStatus("Drop one or more .fit files.");
+      return;
+    }
+    if (state.mode === "fix") {
+      await handleCompareFiles(files);
       return;
     }
     setStatus(`Converting ${files.length} file${files.length === 1 ? "" : "s"}\u2026`);
@@ -22665,13 +23893,294 @@
     }
     setStatus("");
     render();
+    showResults();
+  }
+  async function handleCompareFiles(files) {
+    if (files.length !== 2) {
+      setStatus("Drop exactly two FIT files of the same activity.");
+      return;
+    }
+    setStatus("Comparing heart rate and cadence\u2026");
+    try {
+      const loaded = await Promise.all(
+        files.map(async (file) => {
+          const buffer = await file.arrayBuffer();
+          const [activity, result] = await Promise.all([
+            parseFitActivity(buffer.slice(0)),
+            convertFit(buffer.slice(0), { timeZone: timeZoneSelect.value })
+          ]);
+          return {
+            name: file.name,
+            buffer,
+            activity,
+            result
+          };
+        })
+      );
+      const [first, second] = loaded;
+      const target = pickDefaultTarget(first, second);
+      const source = target === first ? second : first;
+      state.compare = {
+        first,
+        second,
+        targetName: target.name,
+        selected: /* @__PURE__ */ new Set(),
+        selectionReady: false,
+        applied: false,
+        corrected: null
+      };
+      await rebuildCompare();
+      setStatus("");
+    } catch (error) {
+      state.compare = null;
+      setStatus(friendlyError(error));
+    }
+    render();
+    showResults();
+  }
+  async function rebuildCompare() {
+    const compare = state.compare;
+    if (!compare) return;
+    const target = compare.targetName === compare.first.name ? compare.first : compare.second;
+    const source = target === compare.first ? compare.second : compare.first;
+    target.activity.name = target.name;
+    source.activity.name = source.name;
+    const analysis = compareCadenceLock(target.activity, source.activity);
+    const replaceableIds = analysis.suggestions.filter((suggestion) => suggestion.canReplace && suggestion.lockedFile === "target").map((suggestion) => suggestion.id);
+    compare.analysis = analysis;
+    compare.target = target;
+    compare.source = source;
+    compare.selected = compare.selectionReady ? new Set([...compare.selected].filter((id) => replaceableIds.includes(id))) : new Set(replaceableIds);
+    compare.selectionReady = true;
+    compare.applied = false;
+    compare.corrected = null;
+  }
+  function pickDefaultTarget(first, second) {
+    const firstLocks = compareCadenceLock(
+      { ...first.activity, name: first.name },
+      { ...second.activity, name: second.name }
+    ).targetSections.length;
+    const secondLocks = compareCadenceLock(
+      { ...second.activity, name: second.name },
+      { ...first.activity, name: first.name }
+    ).targetSections.length;
+    return secondLocks > firstLocks ? second : first;
   }
   function render() {
-    clearBtn.hidden = state.items.length === 0;
+    const hasResults = state.mode === "fix" ? Boolean(state.compare) : state.items.length > 0;
+    clearBtn.hidden = !hasResults;
     results.replaceChildren();
+    for (const button of modeButtons) {
+      button.classList.toggle("is-active", button.dataset.mode === state.mode);
+    }
+    if (state.mode === "fix") {
+      if (state.compare) results.appendChild(renderCompare(state.compare));
+      return;
+    }
     for (const item of state.items) {
       results.appendChild(renderItem(item));
     }
+  }
+  function renderCompare(compare) {
+    const card = document.createElement("article");
+    card.className = "card";
+    const analysis = compare.analysis;
+    const replaceable = analysis.suggestions.filter(
+      (suggestion) => suggestion.lockedFile === "target" && suggestion.canReplace
+    );
+    card.innerHTML = `
+    <div class="card-head">
+      <div>
+        <h2>Cadence lock review</h2>
+        <p class="meta"></p>
+      </div>
+    </div>
+  `;
+    card.querySelector(".meta").textContent = describeCompare(compare);
+    const chooser = document.createElement("div");
+    chooser.className = "compare-controls";
+    chooser.innerHTML = `
+    <label>
+      File to correct
+      <select id="target-file"></select>
+    </label>
+  `;
+    const select = chooser.querySelector("select");
+    for (const file of [compare.first, compare.second]) {
+      const option = document.createElement("option");
+      option.value = file.name;
+      option.textContent = file.name;
+      option.selected = file.name === compare.targetName;
+      select.appendChild(option);
+    }
+    select.addEventListener("change", async () => {
+      compare.targetName = select.value;
+      compare.selected = /* @__PURE__ */ new Set();
+      compare.selectionReady = false;
+      await rebuildCompare();
+      render();
+    });
+    card.appendChild(chooser);
+    const chartRows = compare.corrected?.rows ?? compare.target.result.records.rows;
+    const syncKey = `${compare.target.name}:${compare.source.name}:${compare.corrected ? "corrected" : "raw"}`;
+    if (compare.syncKey !== syncKey || !compare.sync) {
+      compare.sync = syncActivityRows(chartRows, compare.source.result.records.rows);
+      compare.syncKey = syncKey;
+    }
+    const sync = compare.sync;
+    const targetSuggestions = analysis.suggestions.filter(
+      (item) => item.lockedFile === "target" && shouldReportCadenceLock(item)
+    );
+    card.appendChild(renderActivityChart(chartRows, {
+      formatTime: formatDisplayTimestamp,
+      compareRows: compare.source.result.records.rows,
+      compareLabel: compare.source.name,
+      sync,
+      highlightRanges: targetSuggestions.filter((suggestion) => suggestion.canReplace).map((suggestion) => ({
+        id: suggestion.id,
+        startMs: suggestion.startMs,
+        endMs: suggestion.endMs,
+        selected: compare.selected.has(suggestion.id),
+        canReplace: true
+      })),
+      onToggleSection: (id) => toggleSection(compare, id)
+    }));
+    if (analysis.overlap.overlap_s <= 0) {
+      const empty = document.createElement("p");
+      empty.className = "empty";
+      empty.textContent = "These files do not overlap in time. Load two recordings of the same activity.";
+      card.appendChild(empty);
+      return card;
+    }
+    if (targetSuggestions.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "empty";
+      empty.textContent = `No sections in ${compare.target.name} differ from ${compare.source.name} by more than 5 bpm for more than 10 seconds.`;
+      card.appendChild(empty);
+      return card;
+    }
+    const selectBar = document.createElement("div");
+    selectBar.className = "lock-select-bar";
+    const selectAllBtn = document.createElement("button");
+    selectAllBtn.type = "button";
+    selectAllBtn.className = "btn";
+    selectAllBtn.textContent = "Select all replaceable sections";
+    selectAllBtn.disabled = replaceable.length === 0 || compare.selected.size === replaceable.length;
+    selectAllBtn.addEventListener("click", () => {
+      compare.selected = new Set(replaceable.map((suggestion) => suggestion.id));
+      compare.applied = false;
+      compare.corrected = null;
+      render();
+    });
+    const clearSelectionBtn = document.createElement("button");
+    clearSelectionBtn.type = "button";
+    clearSelectionBtn.className = "btn";
+    clearSelectionBtn.textContent = "Deselect all sections";
+    clearSelectionBtn.disabled = compare.selected.size === 0;
+    clearSelectionBtn.addEventListener("click", () => {
+      compare.selected = /* @__PURE__ */ new Set();
+      compare.applied = false;
+      compare.corrected = null;
+      render();
+    });
+    selectBar.append(selectAllBtn, clearSelectionBtn);
+    card.appendChild(selectBar);
+    const list = document.createElement("div");
+    list.className = "lock-list";
+    for (const suggestion of targetSuggestions) {
+      list.appendChild(renderSuggestion(compare, suggestion));
+    }
+    card.appendChild(list);
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.className = "btn btn-primary";
+    applyBtn.textContent = "Apply selected heart-rate replacements";
+    applyBtn.disabled = compare.selected.size === 0;
+    applyBtn.addEventListener("click", () => {
+      applySelectedFixes(compare);
+      render();
+    });
+    actions.appendChild(applyBtn);
+    const downloadBtn = document.createElement("button");
+    downloadBtn.type = "button";
+    downloadBtn.className = "btn";
+    downloadBtn.textContent = "Download corrected records CSV";
+    downloadBtn.disabled = !compare.corrected;
+    downloadBtn.addEventListener("click", () => {
+      downloadText(
+        `${baseName(compare.target.name)}_records_hr_corrected.csv`,
+        toCsv(compare.corrected.rows, compare.corrected.columns)
+      );
+    });
+    actions.appendChild(downloadBtn);
+    card.appendChild(actions);
+    const note = document.createElement("p");
+    note.className = "preview-note";
+    note.textContent = compare.applied ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.` : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. This includes cadence-lock sections and stretches where the heart rates differ by more than 5 bpm for more than 10 seconds. Select or deselect a section in the list or on the heart-rate graph.`;
+    card.appendChild(note);
+    if (compare.corrected) {
+      card.appendChild(renderCorrectedPreview(compare));
+    }
+    return card;
+  }
+  function renderSuggestion(compare, suggestion) {
+    const row = document.createElement("label");
+    row.className = suggestion.canReplace ? `lock-row${compare.selected.has(suggestion.id) ? " is-selected" : ""}` : "lock-row is-blocked";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.disabled = !suggestion.canReplace;
+    checkbox.checked = compare.selected.has(suggestion.id);
+    checkbox.addEventListener("change", () => {
+      toggleSection(compare, suggestion.id, checkbox.checked);
+    });
+    const body = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = `${formatDisplayTimestamp(suggestion.start)} \u2192 ${formatDisplayTimestamp(suggestion.end)}`;
+    const detail = document.createElement("p");
+    detail.className = "meta";
+    detail.textContent = suggestion.canReplace ? suggestion.kind === "heart_rate_difference" ? `${formatDuration(suggestion.duration_s)} \xB7 HR ${formatBpm(suggestion.lockedMedianHr)} vs ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)} \xB7 difference ${formatBpm(suggestion.deltaBpm)}` : `${formatDuration(suggestion.duration_s)} \xB7 locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} \xB7 ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}` : `${formatDuration(suggestion.duration_s)} \xB7 ${suggestion.reason}`;
+    body.append(title, detail);
+    row.append(checkbox, body);
+    return row;
+  }
+  function toggleSection(compare, id, selected = !compare.selected.has(id)) {
+    if (selected) compare.selected.add(id);
+    else compare.selected.delete(id);
+    compare.applied = false;
+    compare.corrected = null;
+    render();
+  }
+  function applySelectedFixes(compare) {
+    const appliedRecords = applyHeartRateFixes(
+      compare.target.activity.records,
+      compare.source.activity.records,
+      compare.analysis.suggestions,
+      compare.selected
+    );
+    const appliedByTime = new Map(appliedRecords.map((record) => [record.time, record]));
+    const rows = compare.target.result.records.rows.map((row, index) => {
+      const sourceRecord = compare.target.activity.records[index];
+      const applied = sourceRecord ? appliedByTime.get(sourceRecord.time) : null;
+      return {
+        ...row,
+        heart_rate_bpm: applied?.heartRate ?? row.heart_rate_bpm,
+        heart_rate_original_bpm: applied?.heartRateOriginal ?? row.heart_rate_bpm,
+        heart_rate_corrected: Boolean(applied?.heartRateCorrected)
+      };
+    });
+    const columns = uniqueColumns([
+      ...compare.target.result.records.columns,
+      "heart_rate_original_bpm",
+      "heart_rate_corrected"
+    ]);
+    compare.corrected = {
+      rows,
+      columns,
+      replaced: appliedRecords.filter((record) => record.heartRateCorrected).length
+    };
+    compare.applied = true;
   }
   function renderItem(item) {
     const card = document.createElement("article");
@@ -22714,6 +24223,9 @@
       tabs.appendChild(button);
     }
     card.appendChild(tabs);
+    if (item.tab === "records") {
+      card.appendChild(renderActivityChart(item.result.records.rows, { formatTime: formatDisplayTimestamp }));
+    }
     card.appendChild(renderTable(item.result[item.tab], item.tab));
     return card;
   }
@@ -22730,6 +24242,25 @@
     });
     return button;
   }
+  function renderCorrectedPreview(compare) {
+    const correctedRows = compare.corrected.rows.filter((row) => row.heart_rate_corrected);
+    const previewRows = (correctedRows.length > 0 ? correctedRows : compare.corrected.rows).slice(0, 12);
+    return renderTable(
+      {
+        rows: previewRows,
+        columns: [
+          "timestamp",
+          "heart_rate_bpm",
+          "heart_rate_original_bpm",
+          "heart_rate_corrected",
+          "cadence"
+        ],
+        totalRows: compare.corrected.rows.length,
+        previewLabel: correctedRows.length > 0 ? `Previewing ${previewRows.length} of ${correctedRows.length} corrected rows. The CSV download includes every record.` : void 0
+      },
+      "records"
+    );
+  }
   function renderTable(table, tab) {
     const wrap = document.createElement("div");
     wrap.className = "table-wrap";
@@ -22739,19 +24270,20 @@
     }
     const preview = table.rows.slice(0, 12);
     const columns = table.columns.slice(0, 10);
+    const totalRows = table.totalRows ?? table.rows.length;
     const html = [
       "<table><thead><tr>",
-      ...columns.map((column) => `<th>${escapeHtml(column)}</th>`),
+      ...columns.map((column) => `<th>${escapeHtml2(column)}</th>`),
       "</tr></thead><tbody>",
       ...preview.map(
-        (row) => `<tr>${columns.map((column) => `<td>${escapeHtml(row[column] ?? "")}</td>`).join("")}</tr>`
+        (row) => `<tr>${columns.map((column) => `<td>${escapeHtml2(displayCell(column, row[column]))}</td>`).join("")}</tr>`
       ),
       "</tbody></table>"
     ].join("");
     wrap.innerHTML = html;
     const note = document.createElement("p");
     note.className = "preview-note";
-    note.textContent = `Previewing ${preview.length} of ${table.rows.length} rows and ${columns.length} of ${table.columns.length} columns. The CSV download includes everything.`;
+    note.textContent = table.previewLabel ?? `Previewing ${preview.length} of ${totalRows} rows and ${columns.length} of ${table.columns.length} columns. The CSV download includes everything.`;
     wrap.appendChild(note);
     return wrap;
   }
@@ -22767,6 +24299,14 @@
       summary.pauses ? `${summary.pauses} pause${summary.pauses === 1 ? "" : "s"}` : ""
     ].filter(Boolean);
     return bits.join(" \xB7 ");
+  }
+  function describeCompare(compare) {
+    const overlap = compare.analysis.overlap.overlap_s;
+    return [
+      `Correcting ${compare.target.name}`,
+      `using ${compare.source.name}`,
+      overlap > 0 ? `${formatDuration(overlap)} overlap` : "no overlap"
+    ].join(" \xB7 ");
   }
   function tabLabel(tab, count) {
     const names = { records: "Records", laps: "Laps", pauses: "Pauses", sessions: "Summary" };
@@ -22787,10 +24327,41 @@
     if (hours > 0) return `${hours}h ${minutes}m`;
     return `${minutes}m ${secs}s`;
   }
+  function formatBpm(value) {
+    return Number.isFinite(value) ? `${Math.round(value)} bpm` : "n/a";
+  }
+  function formatNumber(value) {
+    return Number.isFinite(value) ? String(Math.round(value)) : "n/a";
+  }
+  function uniqueColumns(columns) {
+    return [...new Set(columns)];
+  }
+  function updateModeCopy() {
+    if (state.mode === "fix") {
+      dropTitle.textContent = "Drop two .fit files here";
+      dropCopy.textContent = "one recording with cadence lock, and one with better heart rate";
+      browseBtn.textContent = "Choose two FIT files";
+      fileInput.multiple = true;
+      return;
+    }
+    dropTitle.textContent = "Drop .fit files here";
+    dropCopy.textContent = "or choose files from your computer";
+    browseBtn.textContent = "Choose FIT files";
+  }
   function setStatus(message) {
     statusEl.textContent = message;
   }
-  function escapeHtml(value) {
+  function showResults() {
+    results.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function displayCell(column, value) {
+    if (value == null || value === "") return "";
+    if (column === "timestamp" || column === "start_time" || column === "end_time") {
+      return formatDisplayTimestamp(value);
+    }
+    return value;
+  }
+  function escapeHtml2(value) {
     return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   }
   function friendlyError(error) {

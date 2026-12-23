@@ -68,6 +68,28 @@ h1 {
   padding: 20px;
 }
 
+.mode-switch {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.mode {
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 8px 14px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.mode.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
 .dropzone {
   border: 1.5px dashed #b7ae9e;
   border-radius: 18px;
@@ -198,6 +220,103 @@ select {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
+.chart-wrap {
+  position: relative;
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #faf7f0;
+  padding: 12px 12px 4px;
+}
+
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.chart-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.chart-legend i,
+.chart-tooltip i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  margin-right: 6px;
+}
+
+.chart-legend i.shade {
+  border-radius: 2px;
+  opacity: 0.7;
+}
+
+.chart-legend i.selected {
+  background: rgba(33, 92, 69, 0.45);
+  border: 1px solid #215c45;
+}
+
+.chart-selection {
+  fill: rgba(33, 92, 69, 0.03);
+  stroke: rgba(33, 92, 69, 0.18);
+  stroke-width: 1;
+  cursor: pointer;
+}
+
+.chart-selection.is-selected {
+  fill: rgba(33, 92, 69, 0.38);
+  stroke: #215c45;
+  stroke-width: 1.5;
+}
+
+.activity-chart {
+  display: block;
+  width: 100%;
+  min-height: 280px;
+  height: auto;
+  cursor: crosshair;
+  background: #fffdf8;
+  border-radius: 12px;
+}
+
+.chart-sync {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.chart-tooltip {
+  position: absolute;
+  z-index: 2;
+  min-width: 210px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fffdf8;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.chart-tooltip[hidden] {
+  display: none;
+}
+
 .table-wrap {
   margin-top: 12px;
   overflow: auto;
@@ -231,6 +350,56 @@ th {
   padding: 10px 12px;
   color: var(--muted);
   font-size: 13px;
+}
+
+.compare-controls {
+  margin-top: 16px;
+}
+
+.compare-controls label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.lock-select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.lock-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.lock-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: start;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #faf7f0;
+  cursor: pointer;
+}
+
+.lock-row.is-selected {
+  border-color: #215c45;
+  background: #eef5f0;
+}
+
+.lock-row.is-blocked {
+  opacity: 0.75;
+}
+
+.lock-row p {
+  margin: 4px 0 0;
 }
 
 @media (max-width: 720px) {

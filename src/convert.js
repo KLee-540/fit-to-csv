@@ -1,4 +1,5 @@
 import FitParser from "fit-file-parser";
+import { fillConvertedHeartRate } from "./interpolate-heart-rate.js";
 
 const RECORD_COLUMNS = [
   ["timestamp", "timestamp"],
@@ -13,6 +14,8 @@ const RECORD_COLUMNS = [
   ["enhanced_altitude", "enhanced_altitude_m"],
   ["altitude", "altitude_m"],
   ["heart_rate", "heart_rate_bpm"],
+  ["heart_rate_filled", "heart_rate_filled_bpm"],
+  ["heart_rate_interpolated", "heart_rate_interpolated"],
   ["cadence", "cadence"],
   ["power", "power_w"],
   ["temperature", "temperature_c"],
@@ -88,8 +91,10 @@ export async function convertFit(arrayBuffer, options = {}) {
 
   const data = await parser.parseAsync(arrayBuffer);
   const pauseIntervals = extractPauses(data.events ?? [], data.records ?? [], data.sessions?.[0]);
-  const records = (data.records ?? []).map((record) =>
-    normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone),
+  const records = fillConvertedHeartRate(
+    (data.records ?? []).map((record) =>
+      normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone),
+    ),
   );
   const laps = (data.laps ?? []).map((lap) =>
     normalizeRow(lap, LAP_COLUMNS, timeZone),
@@ -312,7 +317,21 @@ function normalizeValue(value, timeZone) {
   return value == null ? "" : String(value);
 }
 
-function formatTimestamp(date, timeZone) {
+export function formatDisplayTimestamp(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return value == null ? "" : String(value);
+
+  const parts = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  }).formatToParts(date);
+  const get = (type) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${get("hour")}:${get("minute")}:${get("second")} ${get("dayPeriod").toLowerCase()}`;
+}
+
+export function formatTimestamp(date, timeZone) {
   if (Number.isNaN(date.getTime())) return "";
   if (timeZone === "utc") return date.toISOString();
 
