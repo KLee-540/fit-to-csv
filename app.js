@@ -133,7 +133,6 @@
   // node_modules/ieee754/index.js
   var require_ieee754 = __commonJS({
     "node_modules/ieee754/index.js"(exports) {
-      /*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> */
       exports.read = function(buffer, offset, isLE, mLen, nBytes) {
         var e, m;
         var eLen = nBytes * 8 - mLen - 1;
@@ -218,12 +217,6 @@
   var require_buffer = __commonJS({
     "node_modules/buffer/index.js"(exports) {
       "use strict";
-      /*!
-       * The buffer module from node.js, for the browser.
-       *
-       * @author   Feross Aboukhadijeh <https://feross.org>
-       * @license  MIT
-       */
       var base64 = require_base64_js();
       var ieee754 = require_ieee754();
       var customInspectSymbol = typeof Symbol === "function" && typeof Symbol["for"] === "function" ? Symbol["for"]("nodejs.util.inspect.custom") : null;
@@ -22307,7 +22300,7 @@
       elapsedRecordField: true
     });
     const data = await parser.parseAsync(arrayBuffer);
-    const pauseIntervals = extractPauses(data.events ?? []);
+    const pauseIntervals = extractPauses(data.events ?? [], data.records ?? [], data.sessions?.[0]);
     const records = (data.records ?? []).map(
       (record) => normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone)
     );
@@ -22369,7 +22362,7 @@
   function withPaused(record, pauses) {
     return { ...record, paused: isPausedAt(record.timestamp, pauses) };
   }
-  function extractPauses(events) {
+  function extractPauses(events, records, session) {
     const pauses = [];
     let openStop = null;
     for (const event of events) {
@@ -22392,7 +22385,38 @@
         openStop = null;
       }
     }
+    if (openStop) {
+      const end = trailingPauseEnd(openStop.timestamp, records, session);
+      if (end) {
+        pauses.push({
+          start: openStop.timestamp,
+          end,
+          duration_s: round((end.getTime() - openStop.timestamp.getTime()) / 1e3, 3),
+          stop_type: String(openStop.event_type ?? "stop"),
+          inclusiveEnd: true
+        });
+      }
+    }
     return pauses;
+  }
+  function trailingPauseEnd(stopTime, records, session) {
+    const candidates = [];
+    const lastRecord = [...records].reverse().find((record) => isValidDate(record?.timestamp));
+    if (lastRecord) candidates.push(lastRecord.timestamp);
+    const elapsedEnd = sessionElapsedEnd(session);
+    if (elapsedEnd) candidates.push(elapsedEnd);
+    const end = candidates.reduce((latest, candidate) => {
+      if (!latest || candidate.getTime() > latest.getTime()) return candidate;
+      return latest;
+    }, null);
+    if (!end || end.getTime() <= stopTime.getTime()) return null;
+    return end;
+  }
+  function sessionElapsedEnd(session) {
+    if (!isValidDate(session?.start_time)) return null;
+    const elapsed = Number(session.total_elapsed_time);
+    if (!Number.isFinite(elapsed) || elapsed < 0) return null;
+    return new Date(session.start_time.getTime() + elapsed * 1e3);
   }
   function isTimerStop(type) {
     return type === "stop" || type === "stop_all" || type === "stop_disable" || type === "stop_disable_all";
@@ -22400,7 +22424,11 @@
   function isPausedAt(timestamp, pauses) {
     if (!isValidDate(timestamp) || pauses.length === 0) return false;
     const time = timestamp.getTime();
-    return pauses.some((pause) => time >= pause.start.getTime() && time < pause.end.getTime());
+    return pauses.some((pause) => {
+      const start = pause.start.getTime();
+      const end = pause.end.getTime();
+      return time >= start && (pause.inclusiveEnd ? time <= end : time < end);
+    });
   }
   function pausedTimeSeconds(pauses, session) {
     if (pauses.length > 0) {
@@ -22773,3 +22801,16 @@
     return message || "This file could not be converted.";
   }
 })();
+/*! Bundled license information:
+
+ieee754/index.js:
+  (*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> *)
+
+buffer/index.js:
+  (*!
+   * The buffer module from node.js, for the browser.
+   *
+   * @author   Feross Aboukhadijeh <https://feross.org>
+   * @license  MIT
+   *)
+*/

@@ -87,7 +87,7 @@ export async function convertFit(arrayBuffer, options = {}) {
   });
 
   const data = await parser.parseAsync(arrayBuffer);
-  const pauseIntervals = extractPauses(data.events ?? []);
+  const pauseIntervals = extractPauses(data.events ?? [], data.records ?? [], data.sessions?.[0]);
   const records = (data.records ?? []).map((record) =>
     normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone),
   );
@@ -154,7 +154,7 @@ function withPaused(record, pauses) {
   return { ...record, paused: isPausedAt(record.timestamp, pauses) };
 }
 
-function extractPauses(events) {
+function extractPauses(events, records, session) {
   const pauses = [];
   let openStop = null;
 
@@ -181,7 +181,44 @@ function extractPauses(events) {
     }
   }
 
+  if (openStop) {
+    const end = trailingPauseEnd(openStop.timestamp, records, session);
+    if (end) {
+      pauses.push({
+        start: openStop.timestamp,
+        end,
+        duration_s: round((end.getTime() - openStop.timestamp.getTime()) / 1000, 3),
+        stop_type: String(openStop.event_type ?? "stop"),
+        inclusiveEnd: true,
+      });
+    }
+  }
+
   return pauses;
+}
+
+function trailingPauseEnd(stopTime, records, session) {
+  const candidates = [];
+  const lastRecord = [...records].reverse().find((record) => isValidDate(record?.timestamp));
+  if (lastRecord) candidates.push(lastRecord.timestamp);
+
+  const elapsedEnd = sessionElapsedEnd(session);
+  if (elapsedEnd) candidates.push(elapsedEnd);
+
+  const end = candidates.reduce((latest, candidate) => {
+    if (!latest || candidate.getTime() > latest.getTime()) return candidate;
+    return latest;
+  }, null);
+
+  if (!end || end.getTime() <= stopTime.getTime()) return null;
+  return end;
+}
+
+function sessionElapsedEnd(session) {
+  if (!isValidDate(session?.start_time)) return null;
+  const elapsed = Number(session.total_elapsed_time);
+  if (!Number.isFinite(elapsed) || elapsed < 0) return null;
+  return new Date(session.start_time.getTime() + elapsed * 1000);
 }
 
 function isTimerStop(type) {
@@ -191,7 +228,11 @@ function isTimerStop(type) {
 function isPausedAt(timestamp, pauses) {
   if (!isValidDate(timestamp) || pauses.length === 0) return false;
   const time = timestamp.getTime();
-  return pauses.some((pause) => time >= pause.start.getTime() && time < pause.end.getTime());
+  return pauses.some((pause) => {
+    const start = pause.start.getTime();
+    const end = pause.end.getTime();
+    return time >= start && (pause.inclusiveEnd ? time <= end : time < end);
+  });
 }
 
 function pausedTimeSeconds(pauses, session) {
