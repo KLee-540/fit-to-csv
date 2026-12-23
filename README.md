@@ -10,12 +10,23 @@ Convert `.fit` activity files to `.csv`.
 
 The converter runs locally in the browser. Activity files are not uploaded.
 
+## Fix cadence lock
+
+1. Switch to **Fix cadence lock**.
+2. Drop two FIT recordings of the same activity, such as a watch file and a chest-strap file.
+3. Review the sections where heart rate tracks cadence, including doubled running cadence.
+4. Keep or uncheck each suggested replacement from the other file.
+5. Apply the selected sections and download a corrected records CSV.
+
+A section is offered only when the other file has overlapping heart rate that does not look cadence-locked and differs from the locked values.
+
 ## What you get
 
 - **Records**: one row per track point, with time, GPS, distance, speed, pace, heart rate, a paused flag, and other sensor fields present in the file
 - **Laps**: lap splits
 - **Pauses**: timer stop/start intervals, with start time, end time, and duration
 - **Summary**: session totals such as distance, duration, paused time, ascent, and calories
+- **Corrected records**: the same track points after you approve heart-rate replacements, with the original heart rate kept in `heart_rate_original_bpm`
 
 Timestamps can be exported in local time or UTC. Distances are metres, speeds are km/h.
 

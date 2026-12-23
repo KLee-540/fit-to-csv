@@ -312,7 +312,7 @@ function normalizeValue(value, timeZone) {
   return value == null ? "" : String(value);
 }
 
-function formatTimestamp(date, timeZone) {
+export function formatTimestamp(date, timeZone) {
   if (Number.isNaN(date.getTime())) return "";
   if (timeZone === "utc") return date.toISOString();
 
