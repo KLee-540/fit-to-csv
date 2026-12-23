@@ -23572,7 +23572,7 @@
   }
   function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points) {
     const rows = [
-      `<span class="chart-tooltip-row chart-tooltip-time"><span class="chart-tooltip-label">${escapeHtml(formatTime(point.timestamp))}</span><span class="chart-tooltip-elapsed">(${escapeHtml(formatElapsed(point.elapsed))})</span></span>`
+      `<span class="chart-tooltip-row chart-tooltip-time"><span class="chart-tooltip-label">Time:</span><span>${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</span></span>`
     ];
     const keys = new Set(seriesList.map((series) => series.key));
     const aIsPrimary = primaryLabel !== "B";
