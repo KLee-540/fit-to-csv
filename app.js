@@ -23099,7 +23099,7 @@
       }
       if (compareSeries.has(series.key)) {
         const compareItem = document.createElement("span");
-        compareItem.innerHTML = `<i style="background:${COMPARE_COLOR}"></i>${compareLabel} ${series.label.toLowerCase()}`;
+        compareItem.innerHTML = `<i style="background:${COMPARE_COLOR}"></i>${escapeHtml(compareLabel)} ${series.label.toLowerCase()}`;
         legend.appendChild(compareItem);
       }
       if (series.key === "heartRate" && highlightRanges.some((range) => range.selected)) {
