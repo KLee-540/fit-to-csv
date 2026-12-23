@@ -292,9 +292,7 @@ function renderCompare(compare) {
   if (targetSuggestions.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = analysis.suggestions.some((suggestion) => suggestion.lockedFile === "target")
-      ? `No cadence-lock sections in ${compare.target.name} differ from ${compare.source.name} by 5 bpm or more.`
-      : `No cadence-lock sections found in ${compare.target.name}.`;
+    empty.textContent = `No sections in ${compare.target.name} differ from ${compare.source.name} by more than 5 bpm for more than 10 seconds.`;
     card.appendChild(empty);
     return card;
   }
@@ -364,7 +362,7 @@ function renderCompare(compare) {
   note.className = "preview-note";
   note.textContent = compare.applied
     ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.`
-    : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. Select or deselect a section in the list or on the heart-rate graph. Selected sections are highlighted.`;
+    : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. This includes cadence-lock sections and stretches where the heart rates differ by more than 5 bpm for more than 10 seconds. Select or deselect a section in the list or on the heart-rate graph.`;
   card.appendChild(note);
 
   if (compare.corrected) {
@@ -394,7 +392,9 @@ function renderSuggestion(compare, suggestion) {
   const detail = document.createElement("p");
   detail.className = "meta";
   detail.textContent = suggestion.canReplace
-    ? `${formatDuration(suggestion.duration_s)} · locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} · ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}`
+    ? suggestion.kind === "heart_rate_difference"
+      ? `${formatDuration(suggestion.duration_s)} · HR ${formatBpm(suggestion.lockedMedianHr)} vs ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)} · difference ${formatBpm(suggestion.deltaBpm)}`
+      : `${formatDuration(suggestion.duration_s)} · locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} · ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}`
     : `${formatDuration(suggestion.duration_s)} · ${suggestion.reason}`;
   body.append(title, detail);
   row.append(checkbox, body);

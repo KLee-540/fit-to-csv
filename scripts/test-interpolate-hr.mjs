@@ -82,14 +82,28 @@ const reported = analysis.suggestions.filter(
   (suggestion) => suggestion.lockedFile === "target" && (suggestion.deltaBpm == null || suggestion.deltaBpm >= 5),
 );
 assert(
-  reported.length === 6 && reported.every((suggestion) => suggestion.canReplace),
-  `expected only the 6 replaceable COROS sections to be reported, got ${reported.length}`,
+  reported.some((suggestion) => suggestion.kind === "cadence_lock" && suggestion.canReplace),
+  "expected replaceable cadence-lock sections to stay in the review",
+);
+assert(
+  reported.some(
+    (suggestion) =>
+      suggestion.kind === "heart_rate_difference" &&
+      suggestion.canReplace &&
+      suggestion.startMs <= Date.parse("2026-12-22T16:05:00+08:00") &&
+      suggestion.endMs >= Date.parse("2026-12-22T16:11:00+08:00"),
+  ),
+  "expected the 4:05 pm to 4:11 pm heart-rate difference to be included even without cadence lock",
+);
+assert(
+  reported.every((suggestion) => suggestion.deltaBpm == null || suggestion.deltaBpm >= 5),
+  "reported sections should differ by at least 5 bpm",
 );
 assert(
   analysis.suggestions
-    .filter((suggestion) => suggestion.lockedFile === "target" && suggestion.deltaBpm < 5)
+    .filter((suggestion) => suggestion.lockedFile === "target" && suggestion.kind === "cadence_lock" && suggestion.deltaBpm < 5)
     .every((suggestion) => !suggestion.canReplace),
-  "sections within 5 bpm of the other file should stay hidden from the review",
+  "cadence-lock sections within 5 bpm of the other file should stay hidden from the review",
 );
 
 const dense = await convertFit((await load("/tmp/fit-samples/strap-good-hr.fit")).buffer, { timeZone: "utc" });

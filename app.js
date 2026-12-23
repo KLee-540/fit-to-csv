@@ -22726,6 +22726,7 @@
   var MATCH_WINDOW_MS = 2e3;
   var MIN_REPLACEMENT_DELTA_BPM = 8;
   var MIN_REPORT_DELTA_BPM = 5;
+  var MIN_DISAGREEMENT_SECONDS = 10;
   var MAX_SOURCE_LOCK_RATIO = 0.4;
   function shouldReportCadenceLock(suggestion) {
     return suggestion.deltaBpm == null || Math.abs(suggestion.deltaBpm) >= MIN_REPORT_DELTA_BPM;
@@ -22752,11 +22753,31 @@
         donorActivity: target
       })
     );
+    const targetDisagreements = detectHeartRateDisagreementSections(target, source, targetSections).map(
+      (section, index) => buildSuggestion({
+        id: `target-diff-${index + 1}`,
+        lockedFile: "target",
+        section,
+        lockedActivity: target,
+        donorActivity: source
+      })
+    );
+    const sourceDisagreements = detectHeartRateDisagreementSections(source, target, sourceSections).map(
+      (section, index) => buildSuggestion({
+        id: `source-diff-${index + 1}`,
+        lockedFile: "source",
+        section,
+        lockedActivity: source,
+        donorActivity: target
+      })
+    );
     return {
       overlap,
       targetSections,
       sourceSections,
-      suggestions: [...suggestions, ...reverse].sort((a, b) => a.startMs - b.startMs)
+      suggestions: [...suggestions, ...reverse, ...targetDisagreements, ...sourceDisagreements].sort(
+        (a, b) => a.startMs - b.startMs
+      )
     };
   }
   function detectCadenceLockSections(activity) {
@@ -22779,6 +22800,28 @@
       lastLocked = -1;
     }
     if (start >= 0) pushSection(sections, records, flags, start, lastLocked, activity.sport);
+    return sections;
+  }
+  function detectHeartRateDisagreementSections(target, source, lockSections = []) {
+    const records = target.records ?? [];
+    const flags = records.map((record) => heartRatesDisagree(record, source.records ?? []));
+    const sections = [];
+    let start = -1;
+    let lastDisagree = -1;
+    for (let index = 0; index < records.length; index += 1) {
+      if (flags[index]) {
+        if (start < 0) start = index;
+        lastDisagree = index;
+        continue;
+      }
+      if (start < 0) continue;
+      const gap = (records[index].time - records[lastDisagree].time) / 1e3;
+      if (gap <= MAX_GAP_SECONDS) continue;
+      pushDisagreementSections(sections, records, start, lastDisagree, lockSections, target.sport);
+      start = -1;
+      lastDisagree = -1;
+    }
+    if (start >= 0) pushDisagreementSections(sections, records, start, lastDisagree, lockSections, target.sport);
     return sections;
   }
   function applyHeartRateFixes(targetRecords, donorRecords, suggestions, selectedIds) {
@@ -22831,6 +22874,11 @@
     } else if (donorLockRatio >= MAX_SOURCE_LOCK_RATIO) {
       canReplace = false;
       reason = "The other file also looks cadence-locked in this section.";
+    } else if (section.kind === "heart_rate_difference") {
+      if (delta == null || delta <= MIN_REPORT_DELTA_BPM) {
+        canReplace = false;
+        reason = "The other file's heart rate is too close to treat as a correction.";
+      }
     } else if (delta == null || delta < MIN_REPLACEMENT_DELTA_BPM) {
       canReplace = false;
       reason = "The other file's heart rate is too close to the locked values to treat as a correction.";
@@ -22844,6 +22892,7 @@
       endMs: section.endMs,
       duration_s: section.duration_s,
       sampleCount: section.sampleCount,
+      kind: section.kind ?? "cadence_lock",
       lockedRatio: section.lockedRatio,
       lockKind: section.lockKind,
       lockedMedianHr: lockedMedian,
@@ -22875,10 +22924,54 @@
       sampleCount: slice.length,
       lockedRatio: round2(lockedRatio, 3),
       lockKind: majority(kinds),
+      kind: "cadence_lock",
       heartRates: slice.map((record) => record.heartRate).filter(isPlausibleHeartRate),
       cadences: slice.map((record) => record.cadence).filter(isUsefulCadence),
       sport
     });
+  }
+  function pushDisagreementSections(sections, records, start, end, lockSections, sport) {
+    const pieces = subtractLockRanges(records, start, end, lockSections);
+    for (const piece of pieces) {
+      const slice = records.slice(piece.start, piece.end + 1);
+      const duration = (slice[slice.length - 1].time - slice[0].time) / 1e3;
+      if (duration <= MIN_DISAGREEMENT_SECONDS) continue;
+      sections.push({
+        start: slice[0].timestamp,
+        end: slice[slice.length - 1].timestamp,
+        startMs: slice[0].time,
+        endMs: slice[slice.length - 1].time,
+        duration_s: round2(duration, 1),
+        sampleCount: slice.length,
+        lockedRatio: 0,
+        lockKind: "heart_rate_difference",
+        kind: "heart_rate_difference",
+        heartRates: slice.map((record) => filledHeartRate(record) ?? record.heartRate).filter(isPlausibleHeartRate),
+        cadences: slice.map((record) => record.cadence).filter(isUsefulCadence),
+        sport
+      });
+    }
+  }
+  function subtractLockRanges(records, start, end, lockSections) {
+    const pieces = [];
+    let pieceStart = start;
+    for (let index = start; index <= end; index += 1) {
+      const covered = lockSections.some(
+        (section) => records[index].time >= section.startMs && records[index].time <= section.endMs
+      );
+      if (!covered) continue;
+      if (index > pieceStart) pieces.push({ start: pieceStart, end: index - 1 });
+      pieceStart = index + 1;
+    }
+    if (pieceStart <= end) pieces.push({ start: pieceStart, end });
+    return pieces;
+  }
+  function heartRatesDisagree(record, donorRecords) {
+    const heartRate = filledHeartRate(record) ?? record.heartRate;
+    if (!isPlausibleHeartRate(heartRate)) return false;
+    const donor = nearestRecord(donorRecords, record.time);
+    const donorHr = filledHeartRate(donor);
+    return isPlausibleHeartRate(donorHr) && Math.abs(heartRate - donorHr) > MIN_REPORT_DELTA_BPM;
   }
   function cadenceTargets(cadence, sport) {
     const targets = [{ value: cadence, kind: "cadence" }];
@@ -23962,7 +24055,7 @@
     if (targetSuggestions.length === 0) {
       const empty = document.createElement("p");
       empty.className = "empty";
-      empty.textContent = analysis.suggestions.some((suggestion) => suggestion.lockedFile === "target") ? `No cadence-lock sections in ${compare.target.name} differ from ${compare.source.name} by 5 bpm or more.` : `No cadence-lock sections found in ${compare.target.name}.`;
+      empty.textContent = `No sections in ${compare.target.name} differ from ${compare.source.name} by more than 5 bpm for more than 10 seconds.`;
       card.appendChild(empty);
       return card;
     }
@@ -24025,7 +24118,7 @@
     card.appendChild(actions);
     const note = document.createElement("p");
     note.className = "preview-note";
-    note.textContent = compare.applied ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.` : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. Select or deselect a section in the list or on the heart-rate graph. Selected sections are highlighted.`;
+    note.textContent = compare.applied ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.` : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. This includes cadence-lock sections and stretches where the heart rates differ by more than 5 bpm for more than 10 seconds. Select or deselect a section in the list or on the heart-rate graph.`;
     card.appendChild(note);
     if (compare.corrected) {
       card.appendChild(renderCorrectedPreview(compare));
@@ -24047,7 +24140,7 @@
     title.textContent = `${formatDisplayTimestamp(suggestion.start)} \u2192 ${formatDisplayTimestamp(suggestion.end)}`;
     const detail = document.createElement("p");
     detail.className = "meta";
-    detail.textContent = suggestion.canReplace ? `${formatDuration(suggestion.duration_s)} \xB7 locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} \xB7 ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}` : `${formatDuration(suggestion.duration_s)} \xB7 ${suggestion.reason}`;
+    detail.textContent = suggestion.canReplace ? suggestion.kind === "heart_rate_difference" ? `${formatDuration(suggestion.duration_s)} \xB7 HR ${formatBpm(suggestion.lockedMedianHr)} vs ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)} \xB7 difference ${formatBpm(suggestion.deltaBpm)}` : `${formatDuration(suggestion.duration_s)} \xB7 locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} \xB7 ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}` : `${formatDuration(suggestion.duration_s)} \xB7 ${suggestion.reason}`;
     body.append(title, detail);
     row.append(checkbox, body);
     return row;
