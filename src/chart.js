@@ -583,20 +583,20 @@ function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points)
   const aCadence = aIsPrimary ? point.cadence : point.compareCadence;
   const aHasElevation = points.some((item) => (aIsPrimary ? item.elevation : item.compareElevation) != null);
   if (keys.has("heartRate")) rows.push(compareHeartRateRow(aHeartRate, bHeartRate));
-  if (keys.has("pace")) rows.push(comparePrimaryRow("pace", aPace, " min/km"));
+  if (keys.has("pace")) rows.push(comparePrimaryRow("pace", aPace));
   if (aHasElevation || keys.has("elevation")) {
-    rows.push(comparePrimaryRow("elevation", aElevation, " m"));
+    rows.push(comparePrimaryRow("elevation", aElevation));
   }
-  if (keys.has("cadence")) rows.push(comparePrimaryRow("cadence", aCadence, " spm"));
+  if (keys.has("cadence")) rows.push(comparePrimaryRow("cadence", aCadence));
   return rows.join("");
 }
 
 function compareHeartRateRow(aValue, bValue) {
-  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span>${formatCompareTooltipNumber(aValue, "heartRate")}, ${formatCompareTooltipNumber(bValue, "heartRate")} bpm</span></span>`;
+  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span>${formatCompareTooltipNumber(aValue, "heartRate")}, ${formatCompareTooltipNumber(bValue, "heartRate")}</span></span>`;
 }
 
-function comparePrimaryRow(key, value, unit = "") {
-  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span>${formatCompareTooltipNumber(value, key)}${unit}</span></span>`;
+function comparePrimaryRow(key, value) {
+  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span>${formatCompareTooltipNumber(value, key)}</span></span>`;
 }
 
 function formatCompareTooltipNumber(value, key) {
