@@ -23205,6 +23205,7 @@
     }
     setStatus("");
     render();
+    showResults();
   }
   async function handleCompareFiles(files) {
     if (files.length !== 2) {
@@ -23242,6 +23243,7 @@
       setStatus(friendlyError(error));
     }
     render();
+    showResults();
   }
   async function rebuildCompare() {
     const compare = state.compare;
@@ -23326,6 +23328,8 @@
       render();
     });
     card.appendChild(chooser);
+    const chartRows = compare.corrected?.rows ?? compare.target.result.records.rows;
+    card.appendChild(renderActivityChart(chartRows, { formatTime: formatDisplayTimestamp }));
     if (analysis.overlap.overlap_s <= 0) {
       const empty = document.createElement("p");
       empty.className = "empty";
@@ -23375,8 +23379,6 @@
     note.className = "preview-note";
     note.textContent = compare.applied ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.` : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. Uncheck any section you want to leave unchanged.`;
     card.appendChild(note);
-    const chartRows = compare.corrected?.rows ?? compare.target.result.records.rows;
-    card.appendChild(renderActivityChart(chartRows, { formatTime: formatDisplayTimestamp }));
     if (compare.corrected) {
       card.appendChild(renderCorrectedPreview(compare));
     }
@@ -23604,6 +23606,9 @@
   }
   function setStatus(message) {
     statusEl.textContent = message;
+  }
+  function showResults() {
+    results.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function displayCell(column, value) {
     if (value == null || value === "") return "";
