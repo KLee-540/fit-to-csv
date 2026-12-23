@@ -298,12 +298,6 @@ select {
   border-radius: 12px;
 }
 
-.chart-sync {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
 .chart-tooltip {
   position: absolute;
   z-index: 2;
