@@ -562,11 +562,15 @@ function nearestPoint(points, x, xScale) {
 }
 
 function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel) {
-  const rows = [
-    `<strong>${escapeHtml(formatTime(point.timestamp))}</strong>`,
-    `<span>Activity elapsed time: ${escapeHtml(formatElapsed(point.elapsed))}</span>`,
-  ];
+  const comparing = Boolean(compareLabel || primaryLabel);
+  const rows = comparing
+    ? [`<strong>${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</strong>`]
+    : [
+        `<strong>${escapeHtml(formatTime(point.timestamp))}</strong>`,
+        `<span>Activity elapsed time: ${escapeHtml(formatElapsed(point.elapsed))}</span>`,
+      ];
   const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
+  let pendingElevation = null;
   for (const series of seriesList) {
     if (series.shadeOnly) {
       rows.push(`<span><i class="shade" style="background:${series.color}"></i>Elevation: ${point.elevation == null ? "n/a" : `${point.elevation.toFixed(1)} m`}</span>`);
@@ -593,9 +597,16 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries,
       rows.push(`<span><i style="background:${series.color}"></i>${primaryText}</span>`);
     }
     if (series.key === "heartRate" && point.elevation != null) {
-      rows.push(`<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`);
+      const elevationRow = `<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`;
+      if (comparing) pendingElevation = elevationRow;
+      else rows.push(elevationRow);
+    }
+    if (comparing && series.key === "pace" && pendingElevation) {
+      rows.push(pendingElevation);
+      pendingElevation = null;
     }
   }
+  if (pendingElevation) rows.push(pendingElevation);
   if (point.latitude != null && point.longitude != null) {
     const gpsLabel = primaryLabel ? `${escapeHtml(primaryLabel)} GPS` : "GPS";
     rows.push(`<span>${gpsLabel} ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
@@ -613,7 +624,7 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries,
 function compareValuePairHtml(series, primaryValue, compareValue, primaryLabel, compareLabel) {
   const aValue = primaryLabel === "B" ? compareValue : primaryValue;
   const bValue = primaryLabel === "B" ? primaryValue : compareValue;
-  return `<span><i style="background:${series.color}"></i>${series.label} A | B: ${formatTooltipNumber(aValue, series)} | ${formatTooltipNumber(bValue, series)} ${series.unit}</span>`;
+  return `<span><i style="background:${series.color}"></i>${series.label} (A,B): ${formatTooltipNumber(aValue, series)},${formatTooltipNumber(bValue, series)} ${series.unit}</span>`;
 }
 
 function formatTooltipNumber(value, series) {
