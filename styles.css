@@ -283,7 +283,7 @@ select {
 .chart-tooltip {
   position: absolute;
   z-index: 2;
-  min-width: 180px;
+  min-width: 210px;
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;

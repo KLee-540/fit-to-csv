@@ -23083,7 +23083,7 @@
       tooltip.hidden = false;
       tooltip.innerHTML = tooltipHtml(point, available, formatTime, hasCompareHr, options2.compareLabel);
       const wrapRect = wrap.getBoundingClientRect();
-      const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - 210);
+      const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - 240);
       const top = Math.max(event.clientY - wrapRect.top - 18, 8);
       tooltip.style.left = `${left}px`;
       tooltip.style.top = `${top}px`;
@@ -23337,7 +23337,7 @@
   function tooltipHtml(point, seriesList, formatTime, hasCompareHr, compareLabel) {
     const rows = [
       `<strong>${escapeHtml(formatTime(point.timestamp))}</strong>`,
-      `<span>Elapsed ${escapeHtml(formatElapsed(point.elapsed))}</span>`
+      `<span>Activity elapsed time: ${escapeHtml(formatElapsed(point.elapsed))}</span>`
     ];
     for (const series of seriesList) {
       if (series.shadeOnly) {

@@ -6,7 +6,7 @@ Convert `.fit` activity files to `.csv`.
 
 1. Double-click `Open Converter.bat`, or open `index.html` in Chrome or Edge.
 2. Drop one or more `.fit` files onto the page.
-3. Review the records chart for heart rate, elevation, and pace. Hover the chart to see the local time and values at that point.
+3. Review the records chart for heart rate, elevation, and pace. Hover the chart to see the local time, activity elapsed time, and values at that point.
 4. Download records, laps, pauses, or a session summary as CSV.
 
 The converter runs locally in the browser. Activity files are not uploaded.
