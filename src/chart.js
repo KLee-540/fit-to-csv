@@ -610,8 +610,6 @@ function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points)
   const aPace = aIsPrimary ? point.pace : point.comparePace;
   const aElevation = aIsPrimary ? point.elevation : point.compareElevation;
   const aCadence = aIsPrimary ? point.cadence : point.compareCadence;
-  const aLatitude = aIsPrimary ? point.latitude : point.compareLatitude;
-  const aLongitude = aIsPrimary ? point.longitude : point.compareLongitude;
   const aHasElevation = points.some((item) => (aIsPrimary ? item.elevation : item.compareElevation) != null);
   if (keys.has("heartRate")) rows.push(compareHeartRateRow(aHeartRate, bHeartRate));
   if (keys.has("pace")) rows.push(comparePrimaryRow("pace", aPace));
@@ -619,9 +617,6 @@ function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points)
     rows.push(comparePrimaryRow("elevation", aElevation, " m"));
   }
   if (keys.has("cadence")) rows.push(comparePrimaryRow("cadence", aCadence));
-  if (aLatitude != null && aLongitude != null) {
-    rows.push(`<span>GPS ${aLatitude.toFixed(5)}, ${aLongitude.toFixed(5)}</span>`);
-  }
   return rows.join("");
 }
 
