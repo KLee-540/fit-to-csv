@@ -3,6 +3,7 @@ import { downloadText, toCsv } from "./csv.js";
 import { parseFitActivity } from "./parse-activity.js";
 import { applyHeartRateFixes, compareCadenceLock } from "./cadence-lock.js";
 import { renderActivityChart } from "./chart.js";
+import { syncActivityRows } from "./sync-activities.js";
 
 const dropzone = document.querySelector("#dropzone");
 const fileInput = document.querySelector("#file-input");
@@ -249,7 +250,14 @@ function renderCompare(compare) {
   card.appendChild(chooser);
 
   const chartRows = compare.corrected?.rows ?? compare.target.result.records.rows;
-  card.appendChild(renderActivityChart(chartRows, { formatTime: formatDisplayTimestamp }));
+  const sync = syncActivityRows(chartRows, compare.source.result.records.rows);
+  compare.sync = sync;
+  card.appendChild(renderActivityChart(chartRows, {
+    formatTime: formatDisplayTimestamp,
+    compareRows: compare.source.result.records.rows,
+    compareLabel: compare.source.name,
+    sync,
+  }));
 
   if (analysis.overlap.overlap_s <= 0) {
     const empty = document.createElement("p");
