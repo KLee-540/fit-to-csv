@@ -337,15 +337,24 @@ select {
 
 .chart-tooltip.is-compare {
   grid-template-columns: max-content auto;
-  column-gap: 6px;
+  column-gap: 12px;
 }
 
 .chart-tooltip.is-compare .chart-tooltip-row {
-  display: contents;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  column-gap: 12px;
 }
 
 .chart-tooltip-label {
   text-align: right;
+}
+
+.chart-tooltip-time,
+.chart-tooltip-elapsed {
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .chart-tooltip[hidden] {
