@@ -6,7 +6,11 @@
   var __getProtoOf = Object.getPrototypeOf;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __commonJS = (cb, mod) => function __require() {
-    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    try {
+      return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    } catch (e) {
+      throw mod = 0, e;
+    }
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
@@ -129,7 +133,6 @@
   // node_modules/ieee754/index.js
   var require_ieee754 = __commonJS({
     "node_modules/ieee754/index.js"(exports) {
-      /*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> */
       exports.read = function(buffer, offset, isLE, mLen, nBytes) {
         var e, m;
         var eLen = nBytes * 8 - mLen - 1;
@@ -214,12 +217,6 @@
   var require_buffer = __commonJS({
     "node_modules/buffer/index.js"(exports) {
       "use strict";
-      /*!
-       * The buffer module from node.js, for the browser.
-       *
-       * @author   Feross Aboukhadijeh <https://feross.org>
-       * @license  MIT
-       */
       var base64 = require_base64_js();
       var ieee754 = require_ieee754();
       var customInspectSymbol = typeof Symbol === "function" && typeof Symbol["for"] === "function" ? Symbol["for"]("nodejs.util.inspect.custom") : null;
@@ -20561,7 +20558,7 @@
   var MonitoringTimestampMask = 65535;
   var MonitoringTimestampPeriod = MonitoringTimestampMask + 1;
   var GarminTimeOffset = 6310656e5;
-  var InvalidFieldData = Symbol("invalid FIT field data");
+  var InvalidFieldData = /* @__PURE__ */ Symbol("invalid FIT field data");
   var formatTypeMetadata = /* @__PURE__ */ new Map();
   var uint8CompatibleTypes = /* @__PURE__ */ new Set(["enum", "uint8", "byte"]);
   function retainsRawMessages(options2) {
@@ -23226,7 +23223,8 @@
       tooltip.hidden = false;
       tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries, primaryLabel);
       const wrapRect = wrap.getBoundingClientRect();
-      const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - 240);
+      const tooltipWidth = tooltip.offsetWidth || 240;
+      const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - tooltipWidth - 8);
       const top = Math.max(event.clientY - wrapRect.top - 18, 8);
       tooltip.style.left = `${left}px`;
       tooltip.style.top = `${top}px`;
@@ -23551,18 +23549,19 @@
         continue;
       }
       const value = point[series.key];
-      rows.push(
-        `<span><i style="background:${series.color}"></i>${primaryPrefix}${series.label}: ${value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`}</span>`
-      );
-      if (series.key === "heartRate" && point.elevation != null) {
-        rows.push(`<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`);
-      }
+      const primaryText = `${primaryPrefix}${series.label}: ${value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`}`;
       const compareKey = COMPARE_KEYS[series.key];
       if (compareKey && compareSeries.has(series.key)) {
         const compareValue = point[compareKey];
+        const compareText = `${escapeHtml(compareLabel ?? "Second file")} ${series.label.toLowerCase()}: ${compareValue == null ? "n/a" : `${formatValue(compareValue, series.key)} ${series.unit}`}`;
         rows.push(
-          `<span><i style="background:${COMPARE_COLOR}"></i>${escapeHtml(compareLabel ?? "Second file")} ${series.label.toLowerCase()}: ${compareValue == null ? "n/a" : `${formatValue(compareValue, series.key)} ${series.unit}`}</span>`
+          `<span class="chart-tooltip-pair"><span><i style="background:${series.color}"></i>${primaryText}</span><span><i style="background:${COMPARE_COLOR}"></i>${compareText}</span></span>`
         );
+      } else {
+        rows.push(`<span><i style="background:${series.color}"></i>${primaryText}</span>`);
+      }
+      if (series.key === "heartRate" && point.elevation != null) {
+        rows.push(`<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`);
       }
     }
     if (point.latitude != null && point.longitude != null) {
@@ -24388,3 +24387,16 @@
     return message || "This file could not be converted.";
   }
 })();
+/*! Bundled license information:
+
+ieee754/index.js:
+  (*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> *)
+
+buffer/index.js:
+  (*!
+   * The buffer module from node.js, for the browser.
+   *
+   * @author   Feross Aboukhadijeh <https://feross.org>
+   * @license  MIT
+   *)
+*/

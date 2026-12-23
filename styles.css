@@ -308,6 +308,8 @@ select {
   position: absolute;
   z-index: 2;
   min-width: 210px;
+  width: max-content;
+  max-width: calc(100% - 16px);
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -317,6 +319,13 @@ select {
   display: grid;
   gap: 4px;
   font-size: 13px;
+}
+
+.chart-tooltip-pair {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 14px;
+  white-space: nowrap;
 }
 
 .chart-tooltip[hidden] {

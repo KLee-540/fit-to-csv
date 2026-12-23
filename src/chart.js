@@ -193,7 +193,8 @@ export function renderActivityChart(rows, options = {}) {
     tooltip.hidden = false;
     tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries, primaryLabel);
     const wrapRect = wrap.getBoundingClientRect();
-    const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - 240);
+    const tooltipWidth = tooltip.offsetWidth || 240;
+    const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - tooltipWidth - 8);
     const top = Math.max(event.clientY - wrapRect.top - 18, 8);
     tooltip.style.left = `${left}px`;
     tooltip.style.top = `${top}px`;
@@ -572,22 +573,23 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries,
       continue;
     }
     const value = point[series.key];
-    rows.push(
-      `<span><i style="background:${series.color}"></i>${primaryPrefix}${series.label}: ${
-        value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`
-      }</span>`,
-    );
-    if (series.key === "heartRate" && point.elevation != null) {
-      rows.push(`<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`);
-    }
+    const primaryText = `${primaryPrefix}${series.label}: ${
+      value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`
+    }`;
     const compareKey = COMPARE_KEYS[series.key];
     if (compareKey && compareSeries.has(series.key)) {
       const compareValue = point[compareKey];
+      const compareText = `${escapeHtml(compareLabel ?? "Second file")} ${series.label.toLowerCase()}: ${
+        compareValue == null ? "n/a" : `${formatValue(compareValue, series.key)} ${series.unit}`
+      }`;
       rows.push(
-        `<span><i style="background:${COMPARE_COLOR}"></i>${escapeHtml(compareLabel ?? "Second file")} ${series.label.toLowerCase()}: ${
-          compareValue == null ? "n/a" : `${formatValue(compareValue, series.key)} ${series.unit}`
-        }</span>`,
+        `<span class="chart-tooltip-pair"><span><i style="background:${series.color}"></i>${primaryText}</span><span><i style="background:${COMPARE_COLOR}"></i>${compareText}</span></span>`,
       );
+    } else {
+      rows.push(`<span><i style="background:${series.color}"></i>${primaryText}</span>`);
+    }
+    if (series.key === "heartRate" && point.elevation != null) {
+      rows.push(`<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`);
     }
   }
   if (point.latitude != null && point.longitude != null) {
