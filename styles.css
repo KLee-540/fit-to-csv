@@ -328,6 +328,15 @@ select {
   white-space: nowrap;
 }
 
+.chart-tooltip-icon {
+  display: inline-block;
+  width: 1.25em;
+  font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "Noto Sans Symbols", "DejaVu Sans", sans-serif;
+  font-size: 15px;
+  line-height: 1;
+  text-align: center;
+}
+
 .chart-tooltip[hidden] {
   display: none;
 }

@@ -23450,6 +23450,7 @@
         heartRateInterpolated: row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true",
         compareHeartRate: match?.heartRate ?? null,
         elevation: numberOrNull(row.enhanced_altitude_m) ?? numberOrNull(row.altitude_m),
+        compareElevation: match?.elevation ?? null,
         pace: usefulPace(row.pace_min_per_km),
         comparePace: usefulPace(match?.pace),
         cadence: usefulCadence(row.cadence),
@@ -23461,7 +23462,7 @@
         gpsDistance: gpsDistanceOrNull(latitude, longitude, match?.latitude, match?.longitude)
       };
     }).filter(
-      (point) => point.heartRate != null || point.compareHeartRate != null || point.elevation != null || point.pace != null || point.comparePace != null || point.cadence != null || point.compareCadence != null
+      (point) => point.heartRate != null || point.compareHeartRate != null || point.elevation != null || point.compareElevation != null || point.pace != null || point.comparePace != null || point.cadence != null || point.compareCadence != null
     );
   }
   function nearestCompare(rows, time) {
@@ -23537,66 +23538,72 @@
     }
     return best;
   }
+  var COMPARE_ICONS = {
+    heartRate: "\u2665\uFE0E",
+    pace: "\u23F1\uFE0E",
+    elevation: "\u25B2",
+    cadence: "\u21BB"
+  };
   function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel) {
-    const comparing = Boolean(compareLabel || primaryLabel);
-    const rows = comparing ? [`<strong>${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</strong>`] : [
+    if (compareLabel || primaryLabel) {
+      return compareTooltipHtml(point, seriesList, formatTime, primaryLabel);
+    }
+    const rows = [
       `<strong>${escapeHtml(formatTime(point.timestamp))}</strong>`,
       `<span>Activity elapsed time: ${escapeHtml(formatElapsed(point.elapsed))}</span>`
     ];
-    const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
-    let pendingElevation = null;
     for (const series of seriesList) {
       if (series.shadeOnly) {
         rows.push(`<span><i class="shade" style="background:${series.color}"></i>Elevation: ${point.elevation == null ? "n/a" : `${point.elevation.toFixed(1)} m`}</span>`);
         continue;
       }
       const value = point[series.key];
-      const primaryText = `${primaryPrefix}${series.label}: ${value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`}`;
-      const compareKey = COMPARE_KEYS[series.key];
-      if (compareKey && compareSeries.has(series.key)) {
-        const compareValue = point[compareKey];
-        if (series.key === "heartRate" || series.key === "pace") {
-          rows.push(compareValuePairHtml(series, value, compareValue, primaryLabel, compareLabel));
-        } else {
-          const compareText = `${escapeHtml(compareLabel ?? "Second file")} ${series.label.toLowerCase()}: ${compareValue == null ? "n/a" : `${formatValue(compareValue, series.key)} ${series.unit}`}`;
-          rows.push(
-            `<span class="chart-tooltip-pair"><span><i style="background:${series.color}"></i>${primaryText}</span><span><i style="background:${COMPARE_COLOR}"></i>${compareText}</span></span>`
-          );
-        }
-      } else {
-        rows.push(`<span><i style="background:${series.color}"></i>${primaryText}</span>`);
-      }
+      rows.push(
+        `<span><i style="background:${series.color}"></i>${series.label}: ${value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`}</span>`
+      );
       if (series.key === "heartRate" && point.elevation != null) {
-        const elevationRow = `<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`;
-        if (comparing) pendingElevation = elevationRow;
-        else rows.push(elevationRow);
-      }
-      if (comparing && series.key === "pace" && pendingElevation) {
-        rows.push(pendingElevation);
-        pendingElevation = null;
+        rows.push(`<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`);
       }
     }
-    if (pendingElevation) rows.push(pendingElevation);
+    if (point.latitude != null && point.longitude != null) {
+      rows.push(`<span>GPS ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
+    }
+    return rows.join("");
+  }
+  function compareTooltipHtml(point, seriesList, formatTime, primaryLabel) {
+    const rows = [
+      `<strong>${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</strong>`
+    ];
+    const keys = new Set(seriesList.map((series) => series.key));
+    if (keys.has("heartRate")) rows.push(compareIconRow("heartRate", point.heartRate, point.compareHeartRate, primaryLabel));
+    if (keys.has("pace")) rows.push(compareIconRow("pace", point.pace, point.comparePace, primaryLabel));
+    if (point.elevation != null || point.compareElevation != null || keys.has("elevation")) {
+      rows.push(compareIconRow("elevation", point.elevation, point.compareElevation, primaryLabel, " m"));
+    }
+    if (keys.has("cadence")) rows.push(compareIconRow("cadence", point.cadence, point.compareCadence, primaryLabel));
     if (point.latitude != null && point.longitude != null) {
       const gpsLabel = primaryLabel ? `${escapeHtml(primaryLabel)} GPS` : "GPS";
       rows.push(`<span>${gpsLabel} ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
     }
     if (point.compareLatitude != null && point.compareLongitude != null) {
-      const gpsLabel = compareLabel ? `${escapeHtml(compareLabel)} GPS` : "Second GPS";
-      rows.push(`<span>${gpsLabel} ${point.compareLatitude.toFixed(5)}, ${point.compareLongitude.toFixed(5)}</span>`);
+      rows.push(`<span>${primaryLabel === "A" ? "B" : "A"} GPS ${point.compareLatitude.toFixed(5)}, ${point.compareLongitude.toFixed(5)}</span>`);
     }
     if (point.gpsDistance != null) {
       rows.push(`<span>GPS difference ${point.gpsDistance.toFixed(1)} m</span>`);
     }
     return rows.join("");
   }
-  function compareValuePairHtml(series, primaryValue, compareValue, primaryLabel, compareLabel) {
+  function compareIconRow(key, primaryValue, compareValue, primaryLabel, unit = "") {
     const aValue = primaryLabel === "B" ? compareValue : primaryValue;
     const bValue = primaryLabel === "B" ? primaryValue : compareValue;
-    return `<span><i style="background:${series.color}"></i>${series.label} (A,B): ${formatTooltipNumber(aValue, series)},${formatTooltipNumber(bValue, series)} ${series.unit}</span>`;
+    return `<span><span class="chart-tooltip-icon">${COMPARE_ICONS[key]}</span> (A,B): ${formatCompareTooltipNumber(aValue, key)},${formatCompareTooltipNumber(bValue, key)}${unit}</span>`;
   }
-  function formatTooltipNumber(value, series) {
-    return value == null ? "n/a" : formatValue(value, series.key);
+  function formatCompareTooltipNumber(value, key) {
+    if (value == null) return "-";
+    if (key === "elevation" || key === "cadence") {
+      return Number.isInteger(value) ? String(value) : value.toFixed(1);
+    }
+    return formatValue(value, key);
   }
   function seriesValues(points, series) {
     const values = points.map((point) => point[series.key]).filter((value) => value != null);
@@ -23745,7 +23752,8 @@
         longitude: numberOrNull2(row.longitude ?? row.position_long),
         heartRate: numberOrNull2(row.heart_rate_filled_bpm ?? row.filledHeartRate ?? row.heart_rate_bpm ?? row.heartRate),
         pace: numberOrNull2(row.pace_min_per_km ?? row.pace),
-        cadence: numberOrNull2(row.cadence)
+        cadence: numberOrNull2(row.cadence),
+        elevation: numberOrNull2(row.enhanced_altitude_m ?? row.altitude_m ?? row.elevation)
       };
     }).filter((row) => Number.isFinite(row.time)).sort((left, right) => left.time - right.time);
   }
