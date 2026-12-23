@@ -102,6 +102,7 @@ export function renderActivityChart(rows, options = {}) {
       scale,
       hasElevationShade,
       series.key === "heartRate" ? highlightRanges : [],
+      primaryLabel,
     );
     return { series, top, scale };
   });
@@ -117,10 +118,11 @@ export function renderActivityChart(rows, options = {}) {
     return line;
   });
 
+  const aIsPrimary = primaryLabel !== "B";
   const hoverDots = panels.map(({ series }) => {
     const dot = document.createElementNS(svgNS, "circle");
     dot.setAttribute("r", "5");
-    dot.setAttribute("fill", series.color);
+    dot.setAttribute("fill", aIsPrimary || !primaryLabel ? series.color : lighterColor(series.color));
     dot.setAttribute("stroke", "#fffdf8");
     dot.setAttribute("stroke-width", "2");
     dot.setAttribute("visibility", "hidden");
@@ -131,7 +133,7 @@ export function renderActivityChart(rows, options = {}) {
   const compareHoverDots = panels.map(({ series }) => {
     const dot = document.createElementNS(svgNS, "circle");
     dot.setAttribute("r", "4.5");
-    dot.setAttribute("fill", series.color);
+    dot.setAttribute("fill", aIsPrimary ? lighterColor(series.color) : series.color);
     dot.setAttribute("stroke", "#fffdf8");
     dot.setAttribute("stroke-width", "2");
     dot.setAttribute("visibility", "hidden");
@@ -199,7 +201,7 @@ export function renderActivityChart(rows, options = {}) {
   return wrap;
 }
 
-function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade, highlightRanges = []) {
+function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade, highlightRanges = [], primaryLabel = null) {
   const values = seriesValues(points, series);
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -254,26 +256,18 @@ function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, 
     svg.appendChild(label);
   }
 
-  const path = document.createElementNS(svgNS, "path");
-  path.setAttribute("d", linePath(points, series.key, xScale, yScale));
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", series.color);
-  path.setAttribute("stroke-width", "3");
-  path.setAttribute("stroke-linejoin", "round");
-  path.setAttribute("stroke-linecap", "round");
-  svg.appendChild(path);
-
   const compareKey = COMPARE_KEYS[series.key];
-  if (compareKey && points.some((point) => point[compareKey] != null)) {
-    const comparePath = document.createElementNS(svgNS, "path");
-    comparePath.setAttribute("d", linePath(points, compareKey, xScale, yScale));
-    comparePath.setAttribute("fill", "none");
-    comparePath.setAttribute("stroke", series.color);
-    comparePath.setAttribute("stroke-dasharray", "6 4");
-    comparePath.setAttribute("stroke-width", "2.5");
-    comparePath.setAttribute("stroke-linejoin", "round");
-    comparePath.setAttribute("stroke-linecap", "round");
-    svg.appendChild(comparePath);
+  const hasCompare = Boolean(compareKey && points.some((point) => point[compareKey] != null));
+  const primaryIsB = primaryLabel === "B";
+  const primaryColor = primaryIsB ? lighterColor(series.color) : series.color;
+  const compareColor = primaryIsB ? series.color : lighterColor(series.color);
+
+  if (hasCompare && !primaryIsB) {
+    drawSeriesPath(svg, svgNS, points, compareKey, xScale, yScale, compareColor, "2.5");
+  }
+  drawSeriesPath(svg, svgNS, points, series.key, xScale, yScale, primaryColor, primaryIsB ? "2.5" : "3");
+  if (hasCompare && primaryIsB) {
+    drawSeriesPath(svg, svgNS, points, compareKey, xScale, yScale, compareColor, "3");
   }
 
   drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale);
@@ -639,6 +633,25 @@ function gpsDistanceOrNull(lat1, lon1, lat2, lon2) {
 function usefulCadence(value) {
   const cadence = numberOrNull(value);
   return cadence != null && cadence > 0 ? cadence : null;
+}
+
+function drawSeriesPath(svg, svgNS, points, key, xScale, yScale, color, width) {
+  const path = document.createElementNS(svgNS, "path");
+  path.setAttribute("d", linePath(points, key, xScale, yScale));
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", color);
+  path.setAttribute("stroke-width", width);
+  path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute("stroke-linecap", "round");
+  svg.appendChild(path);
+}
+
+function lighterColor(hex) {
+  const value = hex.replace("#", "");
+  const mix = (channel) => Math.round(Number.parseInt(channel, 16) * 0.55 + 255 * 0.45);
+  return `#${[value.slice(0, 2), value.slice(2, 4), value.slice(4, 6)]
+    .map((channel) => mix(channel).toString(16).padStart(2, "0"))
+    .join("")}`;
 }
 
 function formatValue(value, key) {
