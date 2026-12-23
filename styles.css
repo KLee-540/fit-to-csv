@@ -220,6 +220,71 @@ select {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 
+.chart-wrap {
+  position: relative;
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #faf7f0;
+  padding: 12px 12px 4px;
+}
+
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.chart-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.chart-legend i,
+.chart-tooltip i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  margin-right: 6px;
+}
+
+.activity-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+
+.chart-tooltip {
+  position: absolute;
+  z-index: 2;
+  min-width: 180px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fffdf8;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.chart-tooltip[hidden] {
+  display: none;
+}
+
 .table-wrap {
   margin-top: 12px;
   overflow: auto;

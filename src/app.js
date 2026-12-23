@@ -1,7 +1,8 @@
-import { convertFit, baseName, formatTimestamp } from "./convert.js";
+import { convertFit, baseName, formatDisplayTimestamp } from "./convert.js";
 import { downloadText, toCsv } from "./csv.js";
 import { parseFitActivity } from "./parse-activity.js";
 import { applyHeartRateFixes, compareCadenceLock } from "./cadence-lock.js";
+import { renderActivityChart } from "./chart.js";
 
 const dropzone = document.querySelector("#dropzone");
 const fileInput = document.querySelector("#file-input");
@@ -302,6 +303,9 @@ function renderCompare(compare) {
     : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. Uncheck any section you want to leave unchanged.`;
   card.appendChild(note);
 
+  const chartRows = compare.corrected?.rows ?? compare.target.result.records.rows;
+  card.appendChild(renderActivityChart(chartRows, { formatTime: formatDisplayTimestamp }));
+
   if (compare.corrected) {
     card.appendChild(renderCorrectedPreview(compare));
   }
@@ -327,7 +331,7 @@ function renderSuggestion(compare, suggestion) {
 
   const body = document.createElement("div");
   const title = document.createElement("strong");
-  title.textContent = `${formatTimestamp(suggestion.start, timeZoneSelect.value)} → ${formatTimestamp(suggestion.end, timeZoneSelect.value)}`;
+  title.textContent = `${formatDisplayTimestamp(suggestion.start)} → ${formatDisplayTimestamp(suggestion.end)}`;
   const detail = document.createElement("p");
   detail.className = "meta";
   detail.textContent = suggestion.canReplace
@@ -417,6 +421,9 @@ function renderItem(item) {
     tabs.appendChild(button);
   }
   card.appendChild(tabs);
+  if (item.tab === "records") {
+    card.appendChild(renderActivityChart(item.result.records.rows, { formatTime: formatDisplayTimestamp }));
+  }
   card.appendChild(renderTable(item.result[item.tab], item.tab));
   return card;
 }
@@ -479,7 +486,7 @@ function renderTable(table, tab) {
     ...preview.map(
       (row) =>
         `<tr>${columns
-          .map((column) => `<td>${escapeHtml(row[column] ?? "")}</td>`)
+          .map((column) => `<td>${escapeHtml(displayCell(column, row[column]))}</td>`)
           .join("")}</tr>`,
     ),
     "</tbody></table>",
@@ -567,6 +574,14 @@ function updateModeCopy() {
 
 function setStatus(message) {
   statusEl.textContent = message;
+}
+
+function displayCell(column, value) {
+  if (value == null || value === "") return "";
+  if (column === "timestamp" || column === "start_time" || column === "end_time") {
+    return formatDisplayTimestamp(value);
+  }
+  return value;
 }
 
 function escapeHtml(value) {

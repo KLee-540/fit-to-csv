@@ -312,6 +312,12 @@ function normalizeValue(value, timeZone) {
   return value == null ? "" : String(value);
 }
 
+export function formatDisplayTimestamp(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return value == null ? "" : String(value);
+  return formatTimestamp(date, "local");
+}
+
 export function formatTimestamp(date, timeZone) {
   if (Number.isNaN(date.getTime())) return "";
   if (timeZone === "utc") return date.toISOString();
