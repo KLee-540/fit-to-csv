@@ -3,7 +3,6 @@ const SERIES = [
   { key: "pace", label: "Pace", unit: "min/km", color: "#2f5d8d", invert: true },
   { key: "cadence", label: "Cadence", unit: "rpm", color: "#6b4c9a" },
 ];
-const COMPARE_COLOR = "#c47b2b";
 const COMPARE_KEYS = {
   heartRate: "compareHeartRate",
   pace: "comparePace",
@@ -37,40 +36,25 @@ export function renderActivityChart(rows, options = {}) {
   heading.innerHTML = `<h3>Activity graph</h3>`;
   const legend = document.createElement("div");
   legend.className = "chart-legend";
+  const hasElevation = points.some((point) => point.elevation != null || point.compareElevation != null);
   for (const series of available) {
+    if (series.shadeOnly) continue;
     const item = document.createElement("span");
-    const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
-    item.innerHTML = series.key === "elevation" || (series.key === "heartRate" && points.some((point) => point.elevation != null))
-      ? `<i class="shade" style="background:${ELEVATION_SERIES.color}"></i>Elevation shade`
-      : `<i style="background:${series.color}"></i>${primaryPrefix}${series.label}`;
-    if (series.key === "heartRate" && points.some((point) => point.elevation != null)) {
-      legend.appendChild(item);
-      const hr = document.createElement("span");
-      hr.innerHTML = `<i style="background:${series.color}"></i>${primaryPrefix}${series.label}`;
-      legend.appendChild(hr);
-    } else {
-      legend.appendChild(item);
-    }
-    if (compareSeries.has(series.key)) {
-      const compareItem = document.createElement("span");
-      compareItem.innerHTML = `<i style="background:${COMPARE_COLOR}"></i>${escapeHtml(compareLabel)} ${series.label.toLowerCase()}`;
-      legend.appendChild(compareItem);
-    }
-    if (series.key === "heartRate" && highlightRanges.some((range) => range.selected)) {
-      const selectedItem = document.createElement("span");
-      selectedItem.innerHTML = `<i class="shade selected"></i>Selected for replacement`;
-      legend.appendChild(selectedItem);
-    }
+    item.innerHTML = `<i style="background:${series.color}"></i>${series.label}`;
+    legend.appendChild(item);
+  }
+  if (hasElevation) {
+    const elevationItem = document.createElement("span");
+    elevationItem.innerHTML = `<i class="shade" style="background:${ELEVATION_SERIES.color}"></i>Elevation`;
+    legend.appendChild(elevationItem);
+  }
+  if (highlightRanges.length > 0) {
+    const selectedItem = document.createElement("span");
+    selectedItem.innerHTML = `<i class="shade selected"></i>Selected`;
+    legend.appendChild(selectedItem);
   }
   heading.appendChild(legend);
   wrap.appendChild(heading);
-
-  if (sync) {
-    const note = document.createElement("p");
-    note.className = "chart-sync";
-    note.textContent = syncSummary(sync);
-    wrap.appendChild(note);
-  }
 
   if (rows.some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true")
     || (options.compareRows ?? []).some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true")) {
@@ -152,10 +136,10 @@ export function renderActivityChart(rows, options = {}) {
     return dot;
   });
 
-  const compareHoverDots = panels.map(() => {
+  const compareHoverDots = panels.map(({ series }) => {
     const dot = document.createElementNS(svgNS, "circle");
     dot.setAttribute("r", "4.5");
-    dot.setAttribute("fill", COMPARE_COLOR);
+    dot.setAttribute("fill", series.color);
     dot.setAttribute("stroke", "#fffdf8");
     dot.setAttribute("stroke-width", "2");
     dot.setAttribute("visibility", "hidden");
@@ -292,7 +276,8 @@ function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, 
     const comparePath = document.createElementNS(svgNS, "path");
     comparePath.setAttribute("d", linePath(points, compareKey, xScale, yScale));
     comparePath.setAttribute("fill", "none");
-    comparePath.setAttribute("stroke", COMPARE_COLOR);
+    comparePath.setAttribute("stroke", series.color);
+    comparePath.setAttribute("stroke-dasharray", "6 4");
     comparePath.setAttribute("stroke-width", "2.5");
     comparePath.setAttribute("stroke-linejoin", "round");
     comparePath.setAttribute("stroke-linecap", "round");
@@ -646,19 +631,6 @@ function seriesValues(points, series) {
     values.push(...points.map((point) => point.elevation).filter((value) => value != null));
   }
   return values;
-}
-
-function syncSummary(sync) {
-  const shift = sync.offsetMs === 0
-    ? "Time sync: files already aligned by timestamp"
-    : `Time sync: shifted second file by ${formatOffset(sync.offsetMs)} using ${sync.method === "gps" ? "GPS" : "start time"}`;
-  return `${shift}. ${sync.gps.message}`;
-}
-
-function formatOffset(offsetMs) {
-  const seconds = Math.round(offsetMs / 1000);
-  const sign = seconds > 0 ? "+" : "";
-  return `${sign}${seconds} s`;
 }
 
 function gpsDistanceOrNull(lat1, lon1, lat2, lon2) {

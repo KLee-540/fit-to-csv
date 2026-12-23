@@ -364,12 +364,12 @@ function renderCompare(compare) {
   actions.appendChild(downloadBtn);
   card.appendChild(actions);
 
-  const note = document.createElement("p");
-  note.className = "preview-note";
-  note.textContent = compare.applied
-    ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.`
-    : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. This includes cadence-lock sections and stretches where the heart rates differ by more than 5 bpm for more than 10 seconds. Select or deselect a section in the list or on the heart-rate graph.`;
-  card.appendChild(note);
+  if (compare.applied) {
+    const note = document.createElement("p");
+    note.className = "preview-note";
+    note.textContent = `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.`;
+    card.appendChild(note);
+  }
 
   if (compare.corrected) {
     card.appendChild(renderCorrectedPreview(compare));
