@@ -22884,7 +22884,7 @@
     legend.className = "chart-legend";
     for (const series of available) {
       const item = document.createElement("span");
-      item.innerHTML = `<i style="background:${series.color}"></i>${series.label}`;
+      item.innerHTML = series.key === "elevation" && available.some((entry) => entry.key === "heartRate") ? `<i class="shade" style="background:${series.color}"></i>${series.label} shade` : `<i style="background:${series.color}"></i>${series.label}`;
       legend.appendChild(item);
     }
     heading.appendChild(legend);
@@ -22900,7 +22900,8 @@
     const width = 920;
     const panelHeight = 132;
     const gap = 18;
-    const pad = { top: 28, right: 18, bottom: 28, left: 58 };
+    const hasElevationShade = available.some((series) => series.key === "heartRate") && points.some((point) => point.elevation != null);
+    const pad = { top: 28, right: hasElevationShade ? 52 : 18, bottom: 28, left: 58 };
     const height = pad.top + available.length * panelHeight + (available.length - 1) * gap + 8;
     const plotWidth = width - pad.left - pad.right;
     const plotHeight = panelHeight - pad.top - pad.bottom;
@@ -22915,7 +22916,7 @@
     const panels = available.map((series, index) => {
       const top = pad.top + index * (panelHeight + gap);
       const scale = valueScale(points, series, top, plotHeight);
-      drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, scale);
+      drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, scale, hasElevationShade);
       return { series, top, scale };
     });
     const hoverLines = panels.map(({ top }) => {
@@ -22981,18 +22982,22 @@
     });
     return wrap;
   }
-  function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale) {
+  function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade) {
     const values = points.map((point) => point[series.key]).filter((value) => value != null);
     const min = Math.min(...values);
     const max = Math.max(...values);
+    const shadeElevation = series.key === "heartRate" && hasElevationShade;
     const title = document.createElementNS(svgNS, "text");
     title.setAttribute("x", String(pad.left));
     title.setAttribute("y", String(top - 12));
     title.setAttribute("fill", series.color);
     title.setAttribute("font-size", "12");
     title.setAttribute("font-weight", "700");
-    title.textContent = `${series.label} (${series.unit})`;
+    title.textContent = shadeElevation ? `${series.label} (${series.unit}) with elevation shade` : `${series.label} (${series.unit})`;
     svg.appendChild(title);
+    if (shadeElevation) {
+      drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale);
+    }
     for (let i = 0; i <= 2; i += 1) {
       const y = top + plotHeight * i / 2;
       const line = document.createElementNS(svgNS, "line");
@@ -23031,6 +23036,79 @@
       label.textContent = formatElapsed(elapsed);
       svg.appendChild(label);
     }
+  }
+  function drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale) {
+    const elevationSeries = SERIES.find((series) => series.key === "elevation");
+    const elevations = points.map((point) => point.elevation).filter((value) => value != null);
+    let min = Math.min(...elevations);
+    let max = Math.max(...elevations);
+    if (min === max) {
+      min -= 1;
+      max += 1;
+    }
+    const padRange = (max - min) * 0.08;
+    min -= padRange;
+    max += padRange;
+    const yScale = valueScale(points, elevationSeries, top, plotHeight);
+    const baseline = top + plotHeight;
+    const gradientId = `elevation-shade-${crypto.randomUUID()}`;
+    const defs = document.createElementNS(svgNS, "defs");
+    const gradient = document.createElementNS(svgNS, "linearGradient");
+    gradient.setAttribute("id", gradientId);
+    gradient.setAttribute("x1", "0");
+    gradient.setAttribute("x2", "0");
+    gradient.setAttribute("y1", "0");
+    gradient.setAttribute("y2", "1");
+    const high = document.createElementNS(svgNS, "stop");
+    high.setAttribute("offset", "0%");
+    high.setAttribute("stop-color", "#1f7a4d");
+    high.setAttribute("stop-opacity", "0.55");
+    const low = document.createElementNS(svgNS, "stop");
+    low.setAttribute("offset", "100%");
+    low.setAttribute("stop-color", "#cfe6d6");
+    low.setAttribute("stop-opacity", "0.35");
+    gradient.append(high, low);
+    defs.appendChild(gradient);
+    svg.appendChild(defs);
+    const area = document.createElementNS(svgNS, "path");
+    area.setAttribute("d", areaPath(points, "elevation", xScale, yScale, baseline));
+    area.setAttribute("fill", `url(#${gradientId})`);
+    area.setAttribute("stroke", "#215c45");
+    area.setAttribute("stroke-width", "1.25");
+    area.setAttribute("stroke-opacity", "0.7");
+    svg.appendChild(area);
+    for (let i = 0; i <= 2; i += 1) {
+      const y = top + plotHeight * i / 2;
+      const value = max - (max - min) * i / 2;
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("x", String(pad.left + plotWidth + 8));
+      label.setAttribute("y", String(y + 4));
+      label.setAttribute("text-anchor", "start");
+      label.setAttribute("fill", "#215c45");
+      label.setAttribute("font-size", "11");
+      label.textContent = `${value.toFixed(1)} m`;
+      svg.appendChild(label);
+    }
+  }
+  function areaPath(points, key, xScale, yScale, baseline) {
+    const segments = [];
+    let current = [];
+    for (const point of points) {
+      const value = point[key];
+      if (value == null) {
+        if (current.length > 0) segments.push(current);
+        current = [];
+        continue;
+      }
+      current.push(point);
+    }
+    if (current.length > 0) segments.push(current);
+    return segments.map((segment) => {
+      const start = segment[0];
+      const end = segment[segment.length - 1];
+      const line = segment.map((point, index) => `${index === 0 ? "M" : "L"}${xScale(point.elapsed).toFixed(2)} ${yScale(point[key]).toFixed(2)}`).join(" ");
+      return `${line} L${xScale(end.elapsed).toFixed(2)} ${baseline.toFixed(2)} L${xScale(start.elapsed).toFixed(2)} ${baseline.toFixed(2)} Z`;
+    }).join(" ");
   }
   function toPoints(rows) {
     return rows.map((row, index) => ({

@@ -259,6 +259,11 @@ select {
   margin-right: 6px;
 }
 
+.chart-legend i.shade {
+  border-radius: 2px;
+  opacity: 0.7;
+}
+
 .activity-chart {
   display: block;
   width: 100%;
