@@ -6,7 +6,11 @@
   var __getProtoOf = Object.getPrototypeOf;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __commonJS = (cb, mod) => function __require() {
-    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    try {
+      return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    } catch (e) {
+      throw mod = 0, e;
+    }
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
@@ -129,7 +133,6 @@
   // node_modules/ieee754/index.js
   var require_ieee754 = __commonJS({
     "node_modules/ieee754/index.js"(exports) {
-      /*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> */
       exports.read = function(buffer, offset, isLE, mLen, nBytes) {
         var e, m;
         var eLen = nBytes * 8 - mLen - 1;
@@ -214,12 +217,6 @@
   var require_buffer = __commonJS({
     "node_modules/buffer/index.js"(exports) {
       "use strict";
-      /*!
-       * The buffer module from node.js, for the browser.
-       *
-       * @author   Feross Aboukhadijeh <https://feross.org>
-       * @license  MIT
-       */
       var base64 = require_base64_js();
       var ieee754 = require_ieee754();
       var customInspectSymbol = typeof Symbol === "function" && typeof Symbol["for"] === "function" ? Symbol["for"]("nodejs.util.inspect.custom") : null;
@@ -20561,7 +20558,7 @@
   var MonitoringTimestampMask = 65535;
   var MonitoringTimestampPeriod = MonitoringTimestampMask + 1;
   var GarminTimeOffset = 6310656e5;
-  var InvalidFieldData = Symbol("invalid FIT field data");
+  var InvalidFieldData = /* @__PURE__ */ Symbol("invalid FIT field data");
   var formatTypeMetadata = /* @__PURE__ */ new Map();
   var uint8CompatibleTypes = /* @__PURE__ */ new Set(["enum", "uint8", "byte"]);
   function retainsRawMessages(options2) {
@@ -23060,7 +23057,6 @@
     { key: "pace", label: "Pace", unit: "min/km", color: "#2f5d8d", invert: true },
     { key: "cadence", label: "Cadence", unit: "rpm", color: "#6b4c9a" }
   ];
-  var COMPARE_COLOR = "#c47b2b";
   var COMPARE_KEYS = {
     heartRate: "compareHeartRate",
     pace: "comparePace",
@@ -23090,43 +23086,25 @@
     heading.innerHTML = `<h3>Activity graph</h3>`;
     const legend = document.createElement("div");
     legend.className = "chart-legend";
+    const hasElevation = points.some((point) => point.elevation != null || point.compareElevation != null);
     for (const series of available) {
+      if (series.shadeOnly) continue;
       const item = document.createElement("span");
-      const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
-      item.innerHTML = series.key === "elevation" || series.key === "heartRate" && points.some((point) => point.elevation != null) ? `<i class="shade" style="background:${ELEVATION_SERIES.color}"></i>Elevation shade` : `<i style="background:${series.color}"></i>${primaryPrefix}${series.label}`;
-      if (series.key === "heartRate" && points.some((point) => point.elevation != null)) {
-        legend.appendChild(item);
-        const hr = document.createElement("span");
-        hr.innerHTML = `<i style="background:${series.color}"></i>${primaryPrefix}${series.label}`;
-        legend.appendChild(hr);
-      } else {
-        legend.appendChild(item);
-      }
-      if (compareSeries.has(series.key)) {
-        const compareItem = document.createElement("span");
-        compareItem.innerHTML = `<i style="background:${COMPARE_COLOR}"></i>${escapeHtml(compareLabel)} ${series.label.toLowerCase()}`;
-        legend.appendChild(compareItem);
-      }
-      if (series.key === "heartRate" && highlightRanges.some((range) => range.selected)) {
-        const selectedItem = document.createElement("span");
-        selectedItem.innerHTML = `<i class="shade selected"></i>Selected for replacement`;
-        legend.appendChild(selectedItem);
-      }
+      item.innerHTML = `<i style="background:${series.color}"></i>${series.label}`;
+      legend.appendChild(item);
+    }
+    if (hasElevation) {
+      const elevationItem = document.createElement("span");
+      elevationItem.innerHTML = `<i class="shade" style="background:${ELEVATION_SERIES.color}"></i>Elevation`;
+      legend.appendChild(elevationItem);
+    }
+    if (highlightRanges.length > 0) {
+      const selectedItem = document.createElement("span");
+      selectedItem.innerHTML = `<i class="shade selected"></i>Selected`;
+      legend.appendChild(selectedItem);
     }
     heading.appendChild(legend);
     wrap.appendChild(heading);
-    if (sync) {
-      const note = document.createElement("p");
-      note.className = "chart-sync";
-      note.textContent = syncSummary(sync);
-      wrap.appendChild(note);
-    }
-    if (rows.some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true") || (options2.compareRows ?? []).some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true")) {
-      const fillNote = document.createElement("p");
-      fillNote.className = "chart-sync";
-      fillNote.textContent = "Missing heart-rate samples are connected with a linear line from the previous and next recorded values.";
-      wrap.appendChild(fillNote);
-    }
     if (points.length === 0 || available.length === 0) {
       const empty = document.createElement("p");
       empty.className = "empty";
@@ -23168,7 +23146,8 @@
         xScale,
         scale,
         hasElevationShade,
-        series.key === "heartRate" ? highlightRanges : []
+        series.key === "heartRate" ? highlightRanges : [],
+        primaryLabel
       );
       return { series, top, scale };
     });
@@ -23182,20 +23161,21 @@
       svg.appendChild(line);
       return line;
     });
+    const aIsPrimary = primaryLabel !== "B";
     const hoverDots = panels.map(({ series }) => {
       const dot = document.createElementNS(svgNS, "circle");
       dot.setAttribute("r", "5");
-      dot.setAttribute("fill", series.color);
+      dot.setAttribute("fill", aIsPrimary || !primaryLabel ? series.color : lighterColor(series.color));
       dot.setAttribute("stroke", "#fffdf8");
       dot.setAttribute("stroke-width", "2");
       dot.setAttribute("visibility", "hidden");
       svg.appendChild(dot);
       return dot;
     });
-    const compareHoverDots = panels.map(() => {
+    const compareHoverDots = panels.map(({ series }) => {
       const dot = document.createElementNS(svgNS, "circle");
       dot.setAttribute("r", "4.5");
-      dot.setAttribute("fill", COMPARE_COLOR);
+      dot.setAttribute("fill", aIsPrimary ? lighterColor(series.color) : series.color);
       dot.setAttribute("stroke", "#fffdf8");
       dot.setAttribute("stroke-width", "2");
       dot.setAttribute("visibility", "hidden");
@@ -23204,7 +23184,7 @@
     });
     wrap.appendChild(svg);
     const tooltip = document.createElement("div");
-    tooltip.className = "chart-tooltip";
+    tooltip.className = compareLabel || primaryLabel ? "chart-tooltip is-compare" : "chart-tooltip";
     tooltip.hidden = true;
     wrap.appendChild(tooltip);
     const formatTime = options2.formatTime ?? ((value) => value);
@@ -23224,9 +23204,10 @@
         placeHoverDot(compareHoverDots[index], point[COMPARE_KEYS[series.key]], px, scale);
       });
       tooltip.hidden = false;
-      tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries, primaryLabel);
+      tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries, primaryLabel, points);
       const wrapRect = wrap.getBoundingClientRect();
-      const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - 240);
+      const tooltipWidth = tooltip.offsetWidth || 240;
+      const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - tooltipWidth - 8);
       const top = Math.max(event.clientY - wrapRect.top - 18, 8);
       tooltip.style.left = `${left}px`;
       tooltip.style.top = `${top}px`;
@@ -23251,7 +23232,7 @@
     }
     return wrap;
   }
-  function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade, highlightRanges = []) {
+  function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade, highlightRanges = [], primaryLabel = null) {
     const values = seriesValues(points, series);
     const min = Math.min(...values);
     const max = Math.max(...values);
@@ -23293,24 +23274,17 @@
       label.textContent = formatValue(value, series.key);
       svg.appendChild(label);
     }
-    const path = document.createElementNS(svgNS, "path");
-    path.setAttribute("d", linePath(points, series.key, xScale, yScale));
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", series.color);
-    path.setAttribute("stroke-width", "3");
-    path.setAttribute("stroke-linejoin", "round");
-    path.setAttribute("stroke-linecap", "round");
-    svg.appendChild(path);
     const compareKey = COMPARE_KEYS[series.key];
-    if (compareKey && points.some((point) => point[compareKey] != null)) {
-      const comparePath = document.createElementNS(svgNS, "path");
-      comparePath.setAttribute("d", linePath(points, compareKey, xScale, yScale));
-      comparePath.setAttribute("fill", "none");
-      comparePath.setAttribute("stroke", COMPARE_COLOR);
-      comparePath.setAttribute("stroke-width", "2.5");
-      comparePath.setAttribute("stroke-linejoin", "round");
-      comparePath.setAttribute("stroke-linecap", "round");
-      svg.appendChild(comparePath);
+    const hasCompare = Boolean(compareKey && points.some((point) => point[compareKey] != null));
+    const primaryIsB = primaryLabel === "B";
+    const primaryColor = primaryIsB ? lighterColor(series.color) : series.color;
+    const compareColor = primaryIsB ? series.color : lighterColor(series.color);
+    if (hasCompare && !primaryIsB) {
+      drawSeriesPath(svg, svgNS, points, compareKey, xScale, yScale, compareColor, "2.5");
+    }
+    drawSeriesPath(svg, svgNS, points, series.key, xScale, yScale, primaryColor, primaryIsB ? "2.5" : "3");
+    if (hasCompare && primaryIsB) {
+      drawSeriesPath(svg, svgNS, points, compareKey, xScale, yScale, compareColor, "3");
     }
     drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale);
   }
@@ -23452,6 +23426,7 @@
         heartRateInterpolated: row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true",
         compareHeartRate: match?.heartRate ?? null,
         elevation: numberOrNull(row.enhanced_altitude_m) ?? numberOrNull(row.altitude_m),
+        compareElevation: match?.elevation ?? null,
         pace: usefulPace(row.pace_min_per_km),
         comparePace: usefulPace(match?.pace),
         cadence: usefulCadence(row.cadence),
@@ -23463,7 +23438,7 @@
         gpsDistance: gpsDistanceOrNull(latitude, longitude, match?.latitude, match?.longitude)
       };
     }).filter(
-      (point) => point.heartRate != null || point.compareHeartRate != null || point.elevation != null || point.pace != null || point.comparePace != null || point.cadence != null || point.compareCadence != null
+      (point) => point.heartRate != null || point.compareHeartRate != null || point.elevation != null || point.compareElevation != null || point.pace != null || point.comparePace != null || point.cadence != null || point.compareCadence != null
     );
   }
   function nearestCompare(rows, time) {
@@ -23539,12 +23514,20 @@
     }
     return best;
   }
-  function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel) {
+  var COMPARE_LABELS = {
+    heartRate: "Heart rate",
+    pace: "Pace",
+    elevation: "Elevation",
+    cadence: "Cadence"
+  };
+  function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel, points = []) {
+    if (compareLabel || primaryLabel) {
+      return compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points);
+    }
     const rows = [
       `<strong>${escapeHtml(formatTime(point.timestamp))}</strong>`,
       `<span>Activity elapsed time: ${escapeHtml(formatElapsed(point.elapsed))}</span>`
     ];
-    const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
     for (const series of seriesList) {
       if (series.shadeOnly) {
         rows.push(`<span><i class="shade" style="background:${series.color}"></i>Elevation: ${point.elevation == null ? "n/a" : `${point.elevation.toFixed(1)} m`}</span>`);
@@ -23552,31 +23535,49 @@
       }
       const value = point[series.key];
       rows.push(
-        `<span><i style="background:${series.color}"></i>${primaryPrefix}${series.label}: ${value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`}</span>`
+        `<span><i style="background:${series.color}"></i>${series.label}: ${value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`}</span>`
       );
       if (series.key === "heartRate" && point.elevation != null) {
         rows.push(`<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`);
       }
-      const compareKey = COMPARE_KEYS[series.key];
-      if (compareKey && compareSeries.has(series.key)) {
-        const compareValue = point[compareKey];
-        rows.push(
-          `<span><i style="background:${COMPARE_COLOR}"></i>${escapeHtml(compareLabel ?? "Second file")} ${series.label.toLowerCase()}: ${compareValue == null ? "n/a" : `${formatValue(compareValue, series.key)} ${series.unit}`}</span>`
-        );
-      }
     }
     if (point.latitude != null && point.longitude != null) {
-      const gpsLabel = primaryLabel ? `${escapeHtml(primaryLabel)} GPS` : "GPS";
-      rows.push(`<span>${gpsLabel} ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
-    }
-    if (point.compareLatitude != null && point.compareLongitude != null) {
-      const gpsLabel = compareLabel ? `${escapeHtml(compareLabel)} GPS` : "Second GPS";
-      rows.push(`<span>${gpsLabel} ${point.compareLatitude.toFixed(5)}, ${point.compareLongitude.toFixed(5)}</span>`);
-    }
-    if (point.gpsDistance != null) {
-      rows.push(`<span>GPS difference ${point.gpsDistance.toFixed(1)} m</span>`);
+      rows.push(`<span>GPS ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
     }
     return rows.join("");
+  }
+  function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points) {
+    const rows = [
+      `<span class="chart-tooltip-row chart-tooltip-time"><span class="chart-tooltip-label">Time:</span><span>${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</span></span>`
+    ];
+    const keys = new Set(seriesList.map((series) => series.key));
+    const aIsPrimary = primaryLabel !== "B";
+    const aHeartRate = aIsPrimary ? point.heartRate : point.compareHeartRate;
+    const bHeartRate = aIsPrimary ? point.compareHeartRate : point.heartRate;
+    const aPace = aIsPrimary ? point.pace : point.comparePace;
+    const aElevation = aIsPrimary ? point.elevation : point.compareElevation;
+    const aCadence = aIsPrimary ? point.cadence : point.compareCadence;
+    const aHasElevation = points.some((item) => (aIsPrimary ? item.elevation : item.compareElevation) != null);
+    if (keys.has("heartRate")) rows.push(compareHeartRateRow(aHeartRate, bHeartRate));
+    if (keys.has("pace")) rows.push(comparePrimaryRow("pace", aPace));
+    if (aHasElevation || keys.has("elevation")) {
+      rows.push(comparePrimaryRow("elevation", aElevation));
+    }
+    if (keys.has("cadence")) rows.push(comparePrimaryRow("cadence", aCadence));
+    return rows.join("");
+  }
+  function compareHeartRateRow(aValue, bValue) {
+    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span>${formatCompareTooltipNumber(aValue, "heartRate")}, ${formatCompareTooltipNumber(bValue, "heartRate")}</span></span>`;
+  }
+  function comparePrimaryRow(key, value) {
+    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span>${formatCompareTooltipNumber(value, key)}</span></span>`;
+  }
+  function formatCompareTooltipNumber(value, key) {
+    if (value == null) return "-";
+    if (key === "heartRate" || key === "elevation" || key === "cadence") {
+      return String(Math.round(value));
+    }
+    return formatValue(value, key);
   }
   function seriesValues(points, series) {
     const values = points.map((point) => point[series.key]).filter((value) => value != null);
@@ -23589,15 +23590,6 @@
     }
     return values;
   }
-  function syncSummary(sync) {
-    const shift = sync.offsetMs === 0 ? "Time sync: files already aligned by timestamp" : `Time sync: shifted second file by ${formatOffset2(sync.offsetMs)} using ${sync.method === "gps" ? "GPS" : "start time"}`;
-    return `${shift}. ${sync.gps.message}`;
-  }
-  function formatOffset2(offsetMs) {
-    const seconds = Math.round(offsetMs / 1e3);
-    const sign = seconds > 0 ? "+" : "";
-    return `${sign}${seconds} s`;
-  }
   function gpsDistanceOrNull(lat1, lon1, lat2, lon2) {
     if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null;
     const toRad = (value) => value * Math.PI / 180;
@@ -23609,6 +23601,21 @@
   function usefulCadence(value) {
     const cadence = numberOrNull(value);
     return cadence != null && cadence > 0 ? cadence : null;
+  }
+  function drawSeriesPath(svg, svgNS, points, key, xScale, yScale, color, width) {
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", linePath(points, key, xScale, yScale));
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", color);
+    path.setAttribute("stroke-width", width);
+    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("stroke-linecap", "round");
+    svg.appendChild(path);
+  }
+  function lighterColor(hex) {
+    const value = hex.replace("#", "");
+    const mix = (channel) => Math.round(Number.parseInt(channel, 16) * 0.55 + 255 * 0.45);
+    return `#${[value.slice(0, 2), value.slice(2, 4), value.slice(4, 6)].map((channel) => mix(channel).toString(16).padStart(2, "0")).join("")}`;
   }
   function formatValue(value, key) {
     if (key === "pace") return formatPace(value);
@@ -23725,7 +23732,8 @@
         longitude: numberOrNull2(row.longitude ?? row.position_long),
         heartRate: numberOrNull2(row.heart_rate_filled_bpm ?? row.filledHeartRate ?? row.heart_rate_bpm ?? row.heartRate),
         pace: numberOrNull2(row.pace_min_per_km ?? row.pace),
-        cadence: numberOrNull2(row.cadence)
+        cadence: numberOrNull2(row.cadence),
+        elevation: numberOrNull2(row.enhanced_altitude_m ?? row.altitude_m ?? row.elevation)
       };
     }).filter((row) => Number.isFinite(row.time)).sort((left, right) => left.time - right.time);
   }
@@ -24129,10 +24137,12 @@
     });
     actions.appendChild(downloadBtn);
     card.appendChild(actions);
-    const note = document.createElement("p");
-    note.className = "preview-note";
-    note.textContent = compare.applied ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.` : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. This includes cadence-lock sections and stretches where the heart rates differ by more than 5 bpm for more than 10 seconds. Select or deselect a section in the list or on the heart-rate graph.`;
-    card.appendChild(note);
+    if (compare.applied) {
+      const note = document.createElement("p");
+      note.className = "preview-note";
+      note.textContent = `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.`;
+      card.appendChild(note);
+    }
     if (compare.corrected) {
       card.appendChild(renderCorrectedPreview(compare));
     }
@@ -24388,3 +24398,16 @@
     return message || "This file could not be converted.";
   }
 })();
+/*! Bundled license information:
+
+ieee754/index.js:
+  (*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> *)
+
+buffer/index.js:
+  (*!
+   * The buffer module from node.js, for the browser.
+   *
+   * @author   Feross Aboukhadijeh <https://feross.org>
+   * @license  MIT
+   *)
+*/
