@@ -613,7 +613,7 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries,
 function compareValuePairHtml(series, primaryValue, compareValue, primaryLabel, compareLabel) {
   const aValue = primaryLabel === "B" ? compareValue : primaryValue;
   const bValue = primaryLabel === "B" ? primaryValue : compareValue;
-  return `<span><i style="background:${series.color}"></i>${series.label}: ${formatTooltipNumber(aValue, series)} | ${formatTooltipNumber(bValue, series)} ${series.unit}<span class="chart-tooltip-ab-labels">A | B</span></span>`;
+  return `<span><i style="background:${series.color}"></i>${series.label} A | B: ${formatTooltipNumber(aValue, series)} | ${formatTooltipNumber(bValue, series)} ${series.unit}</span>`;
 }
 
 function formatTooltipNumber(value, series) {
