@@ -262,8 +262,11 @@ select {
 .activity-chart {
   display: block;
   width: 100%;
+  min-height: 280px;
   height: auto;
   cursor: crosshair;
+  background: #fffdf8;
+  border-radius: 12px;
 }
 
 .chart-tooltip {

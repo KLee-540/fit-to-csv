@@ -22879,7 +22879,7 @@
     const available = SERIES.filter((series) => points.some((point) => point[series.key] != null));
     const heading = document.createElement("div");
     heading.className = "chart-head";
-    heading.innerHTML = `<h3>Activity chart</h3>`;
+    heading.innerHTML = `<h3>Activity graph</h3>`;
     const legend = document.createElement("div");
     legend.className = "chart-legend";
     for (const series of available) {
@@ -22892,53 +22892,51 @@
     if (points.length === 0 || available.length === 0) {
       const empty = document.createElement("p");
       empty.className = "empty";
-      empty.textContent = "No heart rate, elevation, or pace samples to chart.";
+      empty.textContent = "No heart rate, elevation, or pace samples to graph.";
       wrap.appendChild(empty);
       return wrap;
     }
     const svgNS = "http://www.w3.org/2000/svg";
     const width = 920;
-    const height = 280;
-    const pad = { top: 18, right: 18, bottom: 36, left: 46 };
+    const panelHeight = 132;
+    const gap = 18;
+    const pad = { top: 28, right: 18, bottom: 28, left: 58 };
+    const height = pad.top + available.length * panelHeight + (available.length - 1) * gap + 8;
     const plotWidth = width - pad.left - pad.right;
-    const plotHeight = height - pad.top - pad.bottom;
+    const plotHeight = panelHeight - pad.top - pad.bottom;
     const svg = document.createElementNS(svgNS, "svg");
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", "Heart rate, elevation, and pace over time");
+    svg.setAttribute("aria-label", "Heart rate, elevation, and pace graphs");
     svg.classList.add("activity-chart");
     const xMin = points[0].elapsed;
     const xMax = points[points.length - 1].elapsed || 1;
     const xScale = (elapsed) => pad.left + (elapsed - xMin) / Math.max(xMax - xMin, 1) * plotWidth;
-    const scales = {};
-    for (const series of available) {
-      scales[series.key] = valueScale(points, series, pad.top, plotHeight);
-    }
-    drawGrid(svg, svgNS, pad, plotWidth, plotHeight, xMin, xMax, xScale);
-    for (const series of available) {
-      const path = document.createElementNS(svgNS, "path");
-      path.setAttribute("d", linePath(points, series.key, xScale, scales[series.key]));
-      path.setAttribute("fill", "none");
-      path.setAttribute("stroke", series.color);
-      path.setAttribute("stroke-width", "2");
-      path.setAttribute("stroke-linejoin", "round");
-      path.setAttribute("stroke-linecap", "round");
-      svg.appendChild(path);
-    }
-    const hoverLine = document.createElementNS(svgNS, "line");
-    hoverLine.setAttribute("y1", String(pad.top));
-    hoverLine.setAttribute("y2", String(pad.top + plotHeight));
-    hoverLine.setAttribute("stroke", "#8a8173");
-    hoverLine.setAttribute("stroke-dasharray", "3 3");
-    hoverLine.setAttribute("visibility", "hidden");
-    svg.appendChild(hoverLine);
-    const hoverDots = available.map((series) => {
+    const panels = available.map((series, index) => {
+      const top = pad.top + index * (panelHeight + gap);
+      const scale = valueScale(points, series, top, plotHeight);
+      drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, scale);
+      return { series, top, scale };
+    });
+    const hoverLines = panels.map(({ top }) => {
+      const line = document.createElementNS(svgNS, "line");
+      line.setAttribute("y1", String(top));
+      line.setAttribute("y2", String(top + plotHeight));
+      line.setAttribute("stroke", "#5d675c");
+      line.setAttribute("stroke-dasharray", "3 3");
+      line.setAttribute("visibility", "hidden");
+      svg.appendChild(line);
+      return line;
+    });
+    const hoverDots = panels.map(({ series }) => {
       const dot = document.createElementNS(svgNS, "circle");
-      dot.setAttribute("r", "4");
+      dot.setAttribute("r", "5");
       dot.setAttribute("fill", series.color);
+      dot.setAttribute("stroke", "#fffdf8");
+      dot.setAttribute("stroke-width", "2");
       dot.setAttribute("visibility", "hidden");
       svg.appendChild(dot);
-      return { series, dot };
+      return dot;
     });
     wrap.appendChild(svg);
     const tooltip = document.createElement("div");
@@ -22952,19 +22950,22 @@
       const point = nearestPoint(points, x, xScale);
       if (!point) return;
       const px = xScale(point.elapsed);
-      hoverLine.setAttribute("x1", String(px));
-      hoverLine.setAttribute("x2", String(px));
-      hoverLine.setAttribute("visibility", "visible");
-      for (const { series, dot } of hoverDots) {
+      hoverLines.forEach((line) => {
+        line.setAttribute("x1", String(px));
+        line.setAttribute("x2", String(px));
+        line.setAttribute("visibility", "visible");
+      });
+      panels.forEach(({ series, scale }, index) => {
         const value = point[series.key];
+        const dot = hoverDots[index];
         if (value == null) {
           dot.setAttribute("visibility", "hidden");
-          continue;
+          return;
         }
         dot.setAttribute("cx", String(px));
-        dot.setAttribute("cy", String(scales[series.key](value)));
+        dot.setAttribute("cy", String(scale(value)));
         dot.setAttribute("visibility", "visible");
-      }
+      });
       tooltip.hidden = false;
       tooltip.innerHTML = tooltipHtml(point, available, formatTime);
       const wrapRect = wrap.getBoundingClientRect();
@@ -22974,11 +22975,62 @@
       tooltip.style.top = `${top}px`;
     });
     svg.addEventListener("mouseleave", () => {
-      hoverLine.setAttribute("visibility", "hidden");
-      for (const { dot } of hoverDots) dot.setAttribute("visibility", "hidden");
+      hoverLines.forEach((line) => line.setAttribute("visibility", "hidden"));
+      hoverDots.forEach((dot) => dot.setAttribute("visibility", "hidden"));
       tooltip.hidden = true;
     });
     return wrap;
+  }
+  function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale) {
+    const values = points.map((point) => point[series.key]).filter((value) => value != null);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const title = document.createElementNS(svgNS, "text");
+    title.setAttribute("x", String(pad.left));
+    title.setAttribute("y", String(top - 12));
+    title.setAttribute("fill", series.color);
+    title.setAttribute("font-size", "12");
+    title.setAttribute("font-weight", "700");
+    title.textContent = `${series.label} (${series.unit})`;
+    svg.appendChild(title);
+    for (let i = 0; i <= 2; i += 1) {
+      const y = top + plotHeight * i / 2;
+      const line = document.createElementNS(svgNS, "line");
+      line.setAttribute("x1", String(pad.left));
+      line.setAttribute("x2", String(pad.left + plotWidth));
+      line.setAttribute("y1", String(y));
+      line.setAttribute("y2", String(y));
+      line.setAttribute("stroke", "#e4dccf");
+      svg.appendChild(line);
+      const value = series.invert ? min + (max - min) * i / 2 : max - (max - min) * i / 2;
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("x", String(pad.left - 8));
+      label.setAttribute("y", String(y + 4));
+      label.setAttribute("text-anchor", "end");
+      label.setAttribute("fill", "#5d675c");
+      label.setAttribute("font-size", "11");
+      label.textContent = formatValue(value, series.key);
+      svg.appendChild(label);
+    }
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", linePath(points, series.key, xScale, yScale));
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", series.color);
+    path.setAttribute("stroke-width", "3");
+    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("stroke-linecap", "round");
+    svg.appendChild(path);
+    for (let i = 0; i <= 4; i += 1) {
+      const elapsed = xMin + (xMax - xMin) * i / 4;
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("x", String(xScale(elapsed)));
+      label.setAttribute("y", String(top + plotHeight + 18));
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("fill", "#5d675c");
+      label.setAttribute("font-size", "11");
+      label.textContent = formatElapsed(elapsed);
+      svg.appendChild(label);
+    }
   }
   function toPoints(rows) {
     return rows.map((row, index) => ({
@@ -23030,29 +23082,6 @@
       drawing = true;
     }
     return path.trim();
-  }
-  function drawGrid(svg, svgNS, pad, plotWidth, plotHeight, xMin, xMax, xScale) {
-    for (let i = 0; i <= 4; i += 1) {
-      const y = pad.top + plotHeight * i / 4;
-      const line = document.createElementNS(svgNS, "line");
-      line.setAttribute("x1", String(pad.left));
-      line.setAttribute("x2", String(pad.left + plotWidth));
-      line.setAttribute("y1", String(y));
-      line.setAttribute("y2", String(y));
-      line.setAttribute("stroke", "#e4dccf");
-      svg.appendChild(line);
-    }
-    for (let i = 0; i <= 4; i += 1) {
-      const elapsed = xMin + (xMax - xMin) * i / 4;
-      const label = document.createElementNS(svgNS, "text");
-      label.setAttribute("x", String(xScale(elapsed)));
-      label.setAttribute("y", String(pad.top + plotHeight + 22));
-      label.setAttribute("text-anchor", "middle");
-      label.setAttribute("fill", "#5d675c");
-      label.setAttribute("font-size", "11");
-      label.textContent = formatElapsed(elapsed);
-      svg.appendChild(label);
-    }
   }
   function nearestPoint(points, x, xScale) {
     let best = points[0];
