@@ -335,6 +335,15 @@ select {
   white-space: nowrap;
 }
 
+.chart-tooltip.is-compare {
+  grid-template-columns: max-content auto;
+  column-gap: 6px;
+}
+
+.chart-tooltip.is-compare .chart-tooltip-row {
+  display: contents;
+}
+
 .chart-tooltip-label {
   text-align: right;
 }

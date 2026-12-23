@@ -15,7 +15,7 @@ The converter runs locally in the browser. Activity files are not uploaded.
 
 1. Switch to **Fix cadence lock**.
 2. Drop two FIT recordings of the same activity, such as a watch file and a chest-strap file.
-3. Review the sections where heart rate tracks cadence, including doubled running cadence. The first imported file is A and the second is B. The charts overlay heart rate, pace, and cadence from both files when those values are present. Hovering the graph shows the activity time with elapsed time in parentheses, then right-aligned labels. Heart rate shows comma-separated A, B values with a space after the comma. Pace, elevation, and cadence show A only. GPS is omitted from the hover. Heart rate and elevation are whole numbers. Elevation follows pace and keeps the metre unit.
+3. Review the sections where heart rate tracks cadence, including doubled running cadence. The first imported file is A and the second is B. The charts overlay heart rate, pace, and cadence from both files when those values are present. Hovering the graph shows the activity time right-aligned with the labels, with elapsed time in parentheses in the data column, then right-aligned labels. Heart rate shows comma-separated A, B values with a space after the comma. Pace, elevation, and cadence show A only. GPS is omitted from the hover. Heart rate and elevation are whole numbers. Elevation follows pace and keeps the metre unit.
 4. Keep or uncheck each suggested replacement from the other file.
 5. Apply the selected sections and download a corrected records CSV.
 

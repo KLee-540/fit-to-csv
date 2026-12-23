@@ -166,7 +166,7 @@ export function renderActivityChart(rows, options = {}) {
   wrap.appendChild(svg);
 
   const tooltip = document.createElement("div");
-  tooltip.className = "chart-tooltip";
+  tooltip.className = compareLabel || primaryLabel ? "chart-tooltip is-compare" : "chart-tooltip";
   tooltip.hidden = true;
   wrap.appendChild(tooltip);
 
@@ -601,7 +601,7 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries,
 
 function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points) {
   const rows = [
-    `<strong>${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</strong>`,
+    `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${escapeHtml(formatTime(point.timestamp))}</span><span>(${escapeHtml(formatElapsed(point.elapsed))})</span></span>`,
   ];
   const keys = new Set(seriesList.map((series) => series.key));
   const aIsPrimary = primaryLabel !== "B";
