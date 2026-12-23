@@ -22983,6 +22983,7 @@
     const compareSeries = new Set(
       SERIES.filter((series) => points.some((point) => point[COMPARE_KEYS[series.key]] != null)).map((series) => series.key)
     );
+    const highlightRanges = Array.isArray(options2.highlightRanges) ? options2.highlightRanges : [];
     const heading = document.createElement("div");
     heading.className = "chart-head";
     heading.innerHTML = `<h3>Activity graph</h3>`;
@@ -23003,6 +23004,11 @@
         const compareItem = document.createElement("span");
         compareItem.innerHTML = `<i style="background:${COMPARE_COLOR}"></i>${compareLabel} ${series.label.toLowerCase()}`;
         legend.appendChild(compareItem);
+      }
+      if (series.key === "heartRate" && highlightRanges.some((range) => range.selected)) {
+        const selectedItem = document.createElement("span");
+        selectedItem.innerHTML = `<i class="shade selected"></i>Selected for replacement`;
+        legend.appendChild(selectedItem);
       }
     }
     heading.appendChild(legend);
@@ -23046,7 +23052,22 @@
     const panels = available.map((series, index) => {
       const top = pad.top + index * (panelHeight + gap);
       const scale = valueScale(points, series, top, plotHeight);
-      drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, scale, hasElevationShade);
+      drawPanel(
+        svg,
+        svgNS,
+        series,
+        points,
+        pad,
+        plotWidth,
+        plotHeight,
+        top,
+        xMin,
+        xMax,
+        xScale,
+        scale,
+        hasElevationShade,
+        series.key === "heartRate" ? highlightRanges : []
+      );
       return { series, top, scale };
     });
     const hoverLines = panels.map(({ top }) => {
@@ -23114,9 +23135,21 @@
       compareHoverDots.forEach((dot) => dot.setAttribute("visibility", "hidden"));
       tooltip.hidden = true;
     });
+    if (typeof options2.onToggleSection === "function" && highlightRanges.length > 0) {
+      svg.addEventListener("click", (event) => {
+        const rect = svg.getBoundingClientRect();
+        const x = (event.clientX - rect.left) / rect.width * width;
+        const point = nearestPoint(points, x, xScale);
+        if (!point || !Number.isFinite(point.time)) return;
+        const range = highlightRanges.find(
+          (item) => item.canReplace !== false && point.time >= item.startMs && point.time <= item.endMs
+        );
+        if (range) options2.onToggleSection(range.id);
+      });
+    }
     return wrap;
   }
-  function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade) {
+  function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade, highlightRanges = []) {
     const values = seriesValues(points, series);
     const min = Math.min(...values);
     const max = Math.max(...values);
@@ -23131,6 +23164,9 @@
     svg.appendChild(title);
     if (shadeElevation) {
       drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale);
+    }
+    if (highlightRanges.length > 0) {
+      drawSelectionHighlights(svg, svgNS, highlightRanges, points, plotHeight, top, xScale);
     }
     if (series.shadeOnly) {
       drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale);
@@ -23175,6 +23211,41 @@
       svg.appendChild(comparePath);
     }
     drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale);
+  }
+  function drawSelectionHighlights(svg, svgNS, ranges, points, plotHeight, top, xScale) {
+    for (const range of ranges) {
+      const startElapsed = elapsedForTime(points, range.startMs);
+      const endElapsed = elapsedForTime(points, range.endMs);
+      if (startElapsed == null || endElapsed == null) continue;
+      const x1 = xScale(Math.min(startElapsed, endElapsed));
+      const x2 = xScale(Math.max(startElapsed, endElapsed));
+      const rect = document.createElementNS(svgNS, "rect");
+      rect.setAttribute("x", String(x1));
+      rect.setAttribute("y", String(top));
+      rect.setAttribute("width", String(Math.max(x2 - x1, 8)));
+      rect.setAttribute("height", String(plotHeight));
+      rect.setAttribute("class", range.selected ? "chart-selection is-selected" : "chart-selection");
+      rect.setAttribute("data-section-id", range.id);
+      rect.setAttribute("data-selected", range.selected ? "true" : "false");
+      svg.appendChild(rect);
+    }
+  }
+  function elapsedForTime(points, time) {
+    if (!points.length || !Number.isFinite(time)) return null;
+    let best = points[0];
+    let bestDelta = Math.abs((best.time ?? 0) - time);
+    for (const point of points) {
+      if (!Number.isFinite(point.time)) continue;
+      const delta = Math.abs(point.time - time);
+      if (delta < bestDelta) {
+        best = point;
+        bestDelta = delta;
+      }
+    }
+    if (bestDelta > 5e3 && Number.isFinite(points[0].time)) {
+      return points[0].elapsed + (time - points[0].time) / 1e3;
+    }
+    return best.elapsed;
   }
   function drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale) {
     for (let i = 0; i <= 4; i += 1) {
@@ -23860,11 +23931,20 @@
       compare.syncKey = syncKey;
     }
     const sync = compare.sync;
+    const targetSuggestions = analysis.suggestions.filter((item) => item.lockedFile === "target");
     card.appendChild(renderActivityChart(chartRows, {
       formatTime: formatDisplayTimestamp,
       compareRows: compare.source.result.records.rows,
       compareLabel: compare.source.name,
-      sync
+      sync,
+      highlightRanges: targetSuggestions.filter((suggestion) => suggestion.canReplace).map((suggestion) => ({
+        id: suggestion.id,
+        startMs: suggestion.startMs,
+        endMs: suggestion.endMs,
+        selected: compare.selected.has(suggestion.id),
+        canReplace: true
+      })),
+      onToggleSection: (id) => toggleSection(compare, id)
     }));
     if (analysis.overlap.overlap_s <= 0) {
       const empty = document.createElement("p");
@@ -23880,9 +23960,35 @@
       card.appendChild(empty);
       return card;
     }
+    const selectBar = document.createElement("div");
+    selectBar.className = "lock-select-bar";
+    const selectAllBtn = document.createElement("button");
+    selectAllBtn.type = "button";
+    selectAllBtn.className = "btn";
+    selectAllBtn.textContent = "Select all replaceable sections";
+    selectAllBtn.disabled = replaceable.length === 0 || compare.selected.size === replaceable.length;
+    selectAllBtn.addEventListener("click", () => {
+      compare.selected = new Set(replaceable.map((suggestion) => suggestion.id));
+      compare.applied = false;
+      compare.corrected = null;
+      render();
+    });
+    const clearSelectionBtn = document.createElement("button");
+    clearSelectionBtn.type = "button";
+    clearSelectionBtn.className = "btn";
+    clearSelectionBtn.textContent = "Deselect all sections";
+    clearSelectionBtn.disabled = compare.selected.size === 0;
+    clearSelectionBtn.addEventListener("click", () => {
+      compare.selected = /* @__PURE__ */ new Set();
+      compare.applied = false;
+      compare.corrected = null;
+      render();
+    });
+    selectBar.append(selectAllBtn, clearSelectionBtn);
+    card.appendChild(selectBar);
     const list = document.createElement("div");
     list.className = "lock-list";
-    for (const suggestion of analysis.suggestions.filter((item) => item.lockedFile === "target")) {
+    for (const suggestion of targetSuggestions) {
       list.appendChild(renderSuggestion(compare, suggestion));
     }
     card.appendChild(list);
@@ -23913,7 +24019,7 @@
     card.appendChild(actions);
     const note = document.createElement("p");
     note.className = "preview-note";
-    note.textContent = compare.applied ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.` : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. Uncheck any section you want to leave unchanged.`;
+    note.textContent = compare.applied ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.` : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. Select or deselect a section in the list or on the heart-rate graph. Selected sections are highlighted.`;
     card.appendChild(note);
     if (compare.corrected) {
       card.appendChild(renderCorrectedPreview(compare));
@@ -23922,17 +24028,13 @@
   }
   function renderSuggestion(compare, suggestion) {
     const row = document.createElement("label");
-    row.className = suggestion.canReplace ? "lock-row" : "lock-row is-blocked";
+    row.className = suggestion.canReplace ? `lock-row${compare.selected.has(suggestion.id) ? " is-selected" : ""}` : "lock-row is-blocked";
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.disabled = !suggestion.canReplace;
     checkbox.checked = compare.selected.has(suggestion.id);
     checkbox.addEventListener("change", () => {
-      if (checkbox.checked) compare.selected.add(suggestion.id);
-      else compare.selected.delete(suggestion.id);
-      compare.applied = false;
-      compare.corrected = null;
-      render();
+      toggleSection(compare, suggestion.id, checkbox.checked);
     });
     const body = document.createElement("div");
     const title = document.createElement("strong");
@@ -23943,6 +24045,13 @@
     body.append(title, detail);
     row.append(checkbox, body);
     return row;
+  }
+  function toggleSection(compare, id, selected = !compare.selected.has(id)) {
+    if (selected) compare.selected.add(id);
+    else compare.selected.delete(id);
+    compare.applied = false;
+    compare.corrected = null;
+    render();
   }
   function applySelectedFixes(compare) {
     const appliedRecords = applyHeartRateFixes(

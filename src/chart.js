@@ -29,6 +29,7 @@ export function renderActivityChart(rows, options = {}) {
   const compareSeries = new Set(
     SERIES.filter((series) => points.some((point) => point[COMPARE_KEYS[series.key]] != null)).map((series) => series.key),
   );
+  const highlightRanges = Array.isArray(options.highlightRanges) ? options.highlightRanges : [];
 
   const heading = document.createElement("div");
   heading.className = "chart-head";
@@ -52,6 +53,11 @@ export function renderActivityChart(rows, options = {}) {
       const compareItem = document.createElement("span");
       compareItem.innerHTML = `<i style="background:${COMPARE_COLOR}"></i>${compareLabel} ${series.label.toLowerCase()}`;
       legend.appendChild(compareItem);
+    }
+    if (series.key === "heartRate" && highlightRanges.some((range) => range.selected)) {
+      const selectedItem = document.createElement("span");
+      selectedItem.innerHTML = `<i class="shade selected"></i>Selected for replacement`;
+      legend.appendChild(selectedItem);
     }
   }
   heading.appendChild(legend);
@@ -103,7 +109,22 @@ export function renderActivityChart(rows, options = {}) {
   const panels = available.map((series, index) => {
     const top = pad.top + index * (panelHeight + gap);
     const scale = valueScale(points, series, top, plotHeight);
-    drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, scale, hasElevationShade);
+    drawPanel(
+      svg,
+      svgNS,
+      series,
+      points,
+      pad,
+      plotWidth,
+      plotHeight,
+      top,
+      xMin,
+      xMax,
+      xScale,
+      scale,
+      hasElevationShade,
+      series.key === "heartRate" ? highlightRanges : [],
+    );
     return { series, top, scale };
   });
 
@@ -183,10 +204,23 @@ export function renderActivityChart(rows, options = {}) {
     tooltip.hidden = true;
   });
 
+  if (typeof options.onToggleSection === "function" && highlightRanges.length > 0) {
+    svg.addEventListener("click", (event) => {
+      const rect = svg.getBoundingClientRect();
+      const x = ((event.clientX - rect.left) / rect.width) * width;
+      const point = nearestPoint(points, x, xScale);
+      if (!point || !Number.isFinite(point.time)) return;
+      const range = highlightRanges.find(
+        (item) => item.canReplace !== false && point.time >= item.startMs && point.time <= item.endMs,
+      );
+      if (range) options.onToggleSection(range.id);
+    });
+  }
+
   return wrap;
 }
 
-function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade) {
+function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade, highlightRanges = []) {
   const values = seriesValues(points, series);
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -207,6 +241,10 @@ function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, 
 
   if (shadeElevation) {
     drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale);
+  }
+
+  if (highlightRanges.length > 0) {
+    drawSelectionHighlights(svg, svgNS, highlightRanges, points, plotHeight, top, xScale);
   }
 
   if (series.shadeOnly) {
@@ -259,6 +297,46 @@ function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, 
   }
 
   drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale);
+}
+
+function drawSelectionHighlights(svg, svgNS, ranges, points, plotHeight, top, xScale) {
+  for (const range of ranges) {
+    const startElapsed = elapsedForTime(points, range.startMs);
+    const endElapsed = elapsedForTime(points, range.endMs);
+    if (startElapsed == null || endElapsed == null) continue;
+
+    const x1 = xScale(Math.min(startElapsed, endElapsed));
+    const x2 = xScale(Math.max(startElapsed, endElapsed));
+    const rect = document.createElementNS(svgNS, "rect");
+    rect.setAttribute("x", String(x1));
+    rect.setAttribute("y", String(top));
+    rect.setAttribute("width", String(Math.max(x2 - x1, 8)));
+    rect.setAttribute("height", String(plotHeight));
+    rect.setAttribute("class", range.selected ? "chart-selection is-selected" : "chart-selection");
+    rect.setAttribute("data-section-id", range.id);
+    rect.setAttribute("data-selected", range.selected ? "true" : "false");
+    svg.appendChild(rect);
+  }
+}
+
+function elapsedForTime(points, time) {
+  if (!points.length || !Number.isFinite(time)) return null;
+
+  let best = points[0];
+  let bestDelta = Math.abs((best.time ?? 0) - time);
+  for (const point of points) {
+    if (!Number.isFinite(point.time)) continue;
+    const delta = Math.abs(point.time - time);
+    if (delta < bestDelta) {
+      best = point;
+      bestDelta = delta;
+    }
+  }
+
+  if (bestDelta > 5000 && Number.isFinite(points[0].time)) {
+    return points[0].elapsed + (time - points[0].time) / 1000;
+  }
+  return best.elapsed;
 }
 
 function drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale) {

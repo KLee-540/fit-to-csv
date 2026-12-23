@@ -264,6 +264,24 @@ select {
   opacity: 0.7;
 }
 
+.chart-legend i.selected {
+  background: rgba(33, 92, 69, 0.45);
+  border: 1px solid #215c45;
+}
+
+.chart-selection {
+  fill: rgba(33, 92, 69, 0.03);
+  stroke: rgba(33, 92, 69, 0.18);
+  stroke-width: 1;
+  cursor: pointer;
+}
+
+.chart-selection.is-selected {
+  fill: rgba(33, 92, 69, 0.38);
+  stroke: #215c45;
+  stroke-width: 1.5;
+}
+
 .activity-chart {
   display: block;
   width: 100%;
@@ -346,6 +364,13 @@ th {
   font-size: 14px;
 }
 
+.lock-select-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
 .lock-list {
   display: grid;
   gap: 10px;
@@ -361,6 +386,12 @@ th {
   border: 1px solid var(--line);
   border-radius: 16px;
   background: #faf7f0;
+  cursor: pointer;
+}
+
+.lock-row.is-selected {
+  border-color: #215c45;
+  background: #eef5f0;
 }
 
 .lock-row.is-blocked {

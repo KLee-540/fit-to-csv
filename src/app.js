@@ -261,11 +261,22 @@ function renderCompare(compare) {
     compare.syncKey = syncKey;
   }
   const sync = compare.sync;
+  const targetSuggestions = analysis.suggestions.filter((item) => item.lockedFile === "target");
   card.appendChild(renderActivityChart(chartRows, {
     formatTime: formatDisplayTimestamp,
     compareRows: compare.source.result.records.rows,
     compareLabel: compare.source.name,
     sync,
+    highlightRanges: targetSuggestions
+      .filter((suggestion) => suggestion.canReplace)
+      .map((suggestion) => ({
+        id: suggestion.id,
+        startMs: suggestion.startMs,
+        endMs: suggestion.endMs,
+        selected: compare.selected.has(suggestion.id),
+        canReplace: true,
+      })),
+    onToggleSection: (id) => toggleSection(compare, id),
   }));
 
   if (analysis.overlap.overlap_s <= 0) {
@@ -284,9 +295,36 @@ function renderCompare(compare) {
     return card;
   }
 
+  const selectBar = document.createElement("div");
+  selectBar.className = "lock-select-bar";
+  const selectAllBtn = document.createElement("button");
+  selectAllBtn.type = "button";
+  selectAllBtn.className = "btn";
+  selectAllBtn.textContent = "Select all replaceable sections";
+  selectAllBtn.disabled = replaceable.length === 0 || compare.selected.size === replaceable.length;
+  selectAllBtn.addEventListener("click", () => {
+    compare.selected = new Set(replaceable.map((suggestion) => suggestion.id));
+    compare.applied = false;
+    compare.corrected = null;
+    render();
+  });
+  const clearSelectionBtn = document.createElement("button");
+  clearSelectionBtn.type = "button";
+  clearSelectionBtn.className = "btn";
+  clearSelectionBtn.textContent = "Deselect all sections";
+  clearSelectionBtn.disabled = compare.selected.size === 0;
+  clearSelectionBtn.addEventListener("click", () => {
+    compare.selected = new Set();
+    compare.applied = false;
+    compare.corrected = null;
+    render();
+  });
+  selectBar.append(selectAllBtn, clearSelectionBtn);
+  card.appendChild(selectBar);
+
   const list = document.createElement("div");
   list.className = "lock-list";
-  for (const suggestion of analysis.suggestions.filter((item) => item.lockedFile === "target")) {
+  for (const suggestion of targetSuggestions) {
     list.appendChild(renderSuggestion(compare, suggestion));
   }
   card.appendChild(list);
@@ -322,7 +360,7 @@ function renderCompare(compare) {
   note.className = "preview-note";
   note.textContent = compare.applied
     ? `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.`
-    : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. Uncheck any section you want to leave unchanged.`;
+    : `${replaceable.length} section${replaceable.length === 1 ? "" : "s"} can take heart rate from ${compare.source.name}. Select or deselect a section in the list or on the heart-rate graph. Selected sections are highlighted.`;
   card.appendChild(note);
 
   if (compare.corrected) {
@@ -334,18 +372,16 @@ function renderCompare(compare) {
 
 function renderSuggestion(compare, suggestion) {
   const row = document.createElement("label");
-  row.className = suggestion.canReplace ? "lock-row" : "lock-row is-blocked";
+  row.className = suggestion.canReplace
+    ? `lock-row${compare.selected.has(suggestion.id) ? " is-selected" : ""}`
+    : "lock-row is-blocked";
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
   checkbox.disabled = !suggestion.canReplace;
   checkbox.checked = compare.selected.has(suggestion.id);
   checkbox.addEventListener("change", () => {
-    if (checkbox.checked) compare.selected.add(suggestion.id);
-    else compare.selected.delete(suggestion.id);
-    compare.applied = false;
-    compare.corrected = null;
-    render();
+    toggleSection(compare, suggestion.id, checkbox.checked);
   });
 
   const body = document.createElement("div");
@@ -359,6 +395,14 @@ function renderSuggestion(compare, suggestion) {
   body.append(title, detail);
   row.append(checkbox, body);
   return row;
+}
+
+function toggleSection(compare, id, selected = !compare.selected.has(id)) {
+  if (selected) compare.selected.add(id);
+  else compare.selected.delete(id);
+  compare.applied = false;
+  compare.corrected = null;
+  render();
 }
 
 function applySelectedFixes(compare) {
