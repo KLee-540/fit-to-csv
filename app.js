@@ -23221,7 +23221,7 @@
         placeHoverDot(compareHoverDots[index], point[COMPARE_KEYS[series.key]], px, scale);
       });
       tooltip.hidden = false;
-      tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries, primaryLabel);
+      tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries, primaryLabel, points);
       const wrapRect = wrap.getBoundingClientRect();
       const tooltipWidth = tooltip.offsetWidth || 240;
       const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - tooltipWidth - 8);
@@ -23544,9 +23544,9 @@
     elevation: "Elevation",
     cadence: "Cadence"
   };
-  function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel) {
+  function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel, points = []) {
     if (compareLabel || primaryLabel) {
-      return compareTooltipHtml(point, seriesList, formatTime, primaryLabel);
+      return compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points);
     }
     const rows = [
       `<strong>${escapeHtml(formatTime(point.timestamp))}</strong>`,
@@ -23570,33 +23570,36 @@
     }
     return rows.join("");
   }
-  function compareTooltipHtml(point, seriesList, formatTime, primaryLabel) {
+  function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points) {
     const rows = [
       `<strong>${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</strong>`
     ];
     const keys = new Set(seriesList.map((series) => series.key));
-    if (keys.has("heartRate")) rows.push(compareMetricRow("heartRate", point.heartRate, point.compareHeartRate, primaryLabel));
-    if (keys.has("pace")) rows.push(compareMetricRow("pace", point.pace, point.comparePace, primaryLabel));
-    if (point.elevation != null || point.compareElevation != null || keys.has("elevation")) {
-      rows.push(compareMetricRow("elevation", point.elevation, point.compareElevation, primaryLabel, " m"));
+    const aIsPrimary = primaryLabel !== "B";
+    const aHeartRate = aIsPrimary ? point.heartRate : point.compareHeartRate;
+    const bHeartRate = aIsPrimary ? point.compareHeartRate : point.heartRate;
+    const aPace = aIsPrimary ? point.pace : point.comparePace;
+    const aElevation = aIsPrimary ? point.elevation : point.compareElevation;
+    const aCadence = aIsPrimary ? point.cadence : point.compareCadence;
+    const aLatitude = aIsPrimary ? point.latitude : point.compareLatitude;
+    const aLongitude = aIsPrimary ? point.longitude : point.compareLongitude;
+    const aHasElevation = points.some((item) => (aIsPrimary ? item.elevation : item.compareElevation) != null);
+    if (keys.has("heartRate")) rows.push(compareHeartRateRow(aHeartRate, bHeartRate));
+    if (keys.has("pace")) rows.push(comparePrimaryRow("pace", aPace));
+    if (aHasElevation || keys.has("elevation")) {
+      rows.push(comparePrimaryRow("elevation", aElevation, " m"));
     }
-    if (keys.has("cadence")) rows.push(compareMetricRow("cadence", point.cadence, point.compareCadence, primaryLabel));
-    if (point.latitude != null && point.longitude != null) {
-      const gpsLabel = primaryLabel ? `${escapeHtml(primaryLabel)} GPS` : "GPS";
-      rows.push(`<span>${gpsLabel} ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
-    }
-    if (point.compareLatitude != null && point.compareLongitude != null) {
-      rows.push(`<span>${primaryLabel === "A" ? "B" : "A"} GPS ${point.compareLatitude.toFixed(5)}, ${point.compareLongitude.toFixed(5)}</span>`);
-    }
-    if (point.gpsDistance != null) {
-      rows.push(`<span>GPS difference ${point.gpsDistance.toFixed(1)} m</span>`);
+    if (keys.has("cadence")) rows.push(comparePrimaryRow("cadence", aCadence));
+    if (aLatitude != null && aLongitude != null) {
+      rows.push(`<span>GPS ${aLatitude.toFixed(5)}, ${aLongitude.toFixed(5)}</span>`);
     }
     return rows.join("");
   }
-  function compareMetricRow(key, primaryValue, compareValue, primaryLabel, unit = "") {
-    const aValue = primaryLabel === "B" ? compareValue : primaryValue;
-    const bValue = primaryLabel === "B" ? primaryValue : compareValue;
-    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span>${formatCompareTooltipNumber(aValue, key)},${formatCompareTooltipNumber(bValue, key)}${unit}</span></span>`;
+  function compareHeartRateRow(aValue, bValue) {
+    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span>${formatCompareTooltipNumber(aValue, "heartRate")}, ${formatCompareTooltipNumber(bValue, "heartRate")}</span></span>`;
+  }
+  function comparePrimaryRow(key, value, unit = "") {
+    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span>${formatCompareTooltipNumber(value, key)}${unit}</span></span>`;
   }
   function formatCompareTooltipNumber(value, key) {
     if (value == null) return "-";
