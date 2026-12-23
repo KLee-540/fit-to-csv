@@ -21,6 +21,19 @@ assert(samples[4].filled === 88 && samples[4].interpolated === true, `expected 8
 assert(samples[5].filled === 90 && samples[5].interpolated === false, "recorded end should stay unchanged");
 assert(samples[6].filled == null && samples[6].interpolated === false, "do not guess past the last recorded heart rate");
 
+const linearGap = interpolateHeartRates([
+  { time: 0, heartRate: 81 },
+  { time: 1000, heartRate: null },
+  { time: 2000, heartRate: null },
+  { time: 3000, heartRate: null },
+  { time: 4000, heartRate: null },
+  { time: 5000, heartRate: 84 },
+]).map((sample) => sample.filled);
+assert(
+  JSON.stringify(linearGap) === JSON.stringify([81, 81.6, 82.2, 82.8, 83.4, 84]),
+  `expected linear gap values, got ${linearGap.join(", ")}`,
+);
+
 const afternoonPath = process.argv[2] ?? "/tmp/user-fit/Afternoon_Run.fit";
 const corosPath = process.argv[3] ?? "/tmp/user-fit/482628318642864232_e5a9357d42.fit";
 
@@ -44,8 +57,8 @@ assert(firstGap, "expected an interior Afternoon_Run heart-rate gap");
 assert(
   firstGap.interpolated.every((row, index) => {
     const expected = Math.round(
-      firstGap.startHr + ((firstGap.endHr - firstGap.startHr) * (index + 1)) / (firstGap.interpolated.length + 1),
-    );
+      (firstGap.startHr + ((firstGap.endHr - firstGap.startHr) * (index + 1)) / (firstGap.interpolated.length + 1)) * 10,
+    ) / 10;
     return Number(row.heart_rate_filled_bpm) === expected && row.heart_rate_bpm === "";
   }),
   `first Afternoon_Run gap was not filled from ${firstGap.startHr} to ${firstGap.endHr}`,
@@ -84,6 +97,14 @@ console.log(
         end: firstGap.endHr,
         filled: firstGap.interpolated.map((row) => row.heart_rate_filled_bpm),
       },
+      linearSample: interpolateHeartRates([
+        { time: 0, heartRate: 81 },
+        { time: 1000, heartRate: null },
+        { time: 2000, heartRate: null },
+        { time: 3000, heartRate: null },
+        { time: 4000, heartRate: null },
+        { time: 5000, heartRate: 84 },
+      ]).map((sample) => sample.filled),
       replaceable: analysis.suggestions.filter((suggestion) => suggestion.canReplace).length,
       blocked: analysis.suggestions.filter((suggestion) => !suggestion.canReplace).map((suggestion) => suggestion.reason),
     },

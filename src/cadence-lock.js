@@ -87,7 +87,7 @@ export function applyHeartRateFixes(targetRecords, donorRecords, suggestions, se
     return {
       ...record,
       heartRateOriginal: record.heartRate,
-      heartRate: donorHr,
+      heartRate: Math.round(donorHr),
       heartRateCorrected: true,
     };
   });

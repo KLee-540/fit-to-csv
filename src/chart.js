@@ -58,7 +58,7 @@ export function renderActivityChart(rows, options = {}) {
     || (options.compareRows ?? []).some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true")) {
     const fillNote = document.createElement("p");
     fillNote.className = "chart-sync";
-    fillNote.textContent = "Missing heart-rate samples are filled from the previous and next recorded values.";
+    fillNote.textContent = "Missing heart-rate samples are connected with a linear line from the previous and next recorded values.";
     wrap.appendChild(fillNote);
   }
 
@@ -531,7 +531,7 @@ function usefulCadence(value) {
 
 function formatValue(value, key) {
   if (key === "pace") return formatPace(value);
-  if (key === "heartRate") return String(Math.round(value));
+  if (key === "heartRate") return Number.isInteger(value) ? String(value) : value.toFixed(1);
   return value.toFixed(1);
 }
 
@@ -559,6 +559,7 @@ function usefulPace(value) {
 }
 
 function numberOrNull(value) {
+  if (value === "" || value == null) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }

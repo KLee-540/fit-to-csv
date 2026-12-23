@@ -21,7 +21,7 @@ The converter runs locally in the browser. Activity files are not uploaded.
 
 A section is offered only when the other file has overlapping heart rate that does not look cadence-locked and differs from the locked values.
 
-If a file records heart rate only every few seconds, the missing samples between two recorded values are filled with a straight-line guess from the previous and next heart rate. The original recorded value stays in `heart_rate_bpm`. The filled value is in `heart_rate_filled_bpm`, and `heart_rate_interpolated` marks the guessed samples. Cadence-lock detection still uses only the recorded heart rate.
+If a file records heart rate only every few seconds, the missing samples between two recorded values are placed on the linear line from the previous heart rate to the next heart rate. The original recorded value stays in `heart_rate_bpm`. The filled value is in `heart_rate_filled_bpm`, and `heart_rate_interpolated` marks the guessed samples. Cadence-lock detection still uses only the recorded heart rate.
 
 ## What you get
 

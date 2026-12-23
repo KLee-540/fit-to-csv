@@ -66,7 +66,7 @@ function fillGap(points, filled, startIndex, endIndex) {
     const time = points[index]?.time;
     if (!Number.isFinite(time)) continue;
     const ratio = (time - startTime) / span;
-    filled[index].filled = Math.round(startHr + (endHr - startHr) * ratio);
+    filled[index].filled = roundHeartRate(startHr + (endHr - startHr) * ratio);
     filled[index].interpolated = true;
   }
 }
@@ -75,4 +75,8 @@ function finiteHeartRate(value) {
   if (value === "" || value == null) return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+function roundHeartRate(value) {
+  return Math.round(value * 10) / 10;
 }
