@@ -1,4 +1,5 @@
 import FitParser from "fit-file-parser";
+import { fillConvertedHeartRate } from "./interpolate-heart-rate.js";
 
 const RECORD_COLUMNS = [
   ["timestamp", "timestamp"],
@@ -13,6 +14,8 @@ const RECORD_COLUMNS = [
   ["enhanced_altitude", "enhanced_altitude_m"],
   ["altitude", "altitude_m"],
   ["heart_rate", "heart_rate_bpm"],
+  ["heart_rate_filled", "heart_rate_filled_bpm"],
+  ["heart_rate_interpolated", "heart_rate_interpolated"],
   ["cadence", "cadence"],
   ["power", "power_w"],
   ["temperature", "temperature_c"],
@@ -88,8 +91,10 @@ export async function convertFit(arrayBuffer, options = {}) {
 
   const data = await parser.parseAsync(arrayBuffer);
   const pauseIntervals = extractPauses(data.events ?? [], data.records ?? [], data.sessions?.[0]);
-  const records = (data.records ?? []).map((record) =>
-    normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone),
+  const records = fillConvertedHeartRate(
+    (data.records ?? []).map((record) =>
+      normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone),
+    ),
   );
   const laps = (data.laps ?? []).map((lap) =>
     normalizeRow(lap, LAP_COLUMNS, timeZone),

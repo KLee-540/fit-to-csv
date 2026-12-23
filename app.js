@@ -133,7 +133,6 @@
   // node_modules/ieee754/index.js
   var require_ieee754 = __commonJS({
     "node_modules/ieee754/index.js"(exports) {
-      /*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> */
       exports.read = function(buffer, offset, isLE, mLen, nBytes) {
         var e, m;
         var eLen = nBytes * 8 - mLen - 1;
@@ -218,12 +217,6 @@
   var require_buffer = __commonJS({
     "node_modules/buffer/index.js"(exports) {
       "use strict";
-      /*!
-       * The buffer module from node.js, for the browser.
-       *
-       * @author   Feross Aboukhadijeh <https://feross.org>
-       * @license  MIT
-       */
       var base64 = require_base64_js();
       var ieee754 = require_ieee754();
       var customInspectSymbol = typeof Symbol === "function" && typeof Symbol["for"] === "function" ? Symbol["for"]("nodejs.util.inspect.custom") : null;
@@ -22224,6 +22217,76 @@
     }
   };
 
+  // src/interpolate-heart-rate.js
+  function interpolateHeartRates(points) {
+    const filled = points.map((point) => {
+      const recorded = finiteHeartRate(point.heartRate);
+      return {
+        recorded,
+        filled: recorded,
+        interpolated: false
+      };
+    });
+    let lastIndex = -1;
+    for (let index = 0; index < points.length; index += 1) {
+      if (filled[index].recorded == null) continue;
+      if (lastIndex >= 0) {
+        fillGap(points, filled, lastIndex, index);
+      }
+      lastIndex = index;
+    }
+    return filled;
+  }
+  function fillConvertedHeartRate(rows) {
+    const filled = interpolateHeartRates(
+      rows.map((row) => ({
+        time: Date.parse(row.timestamp),
+        heartRate: row.heart_rate_bpm
+      }))
+    );
+    return rows.map((row, index) => {
+      const sample = filled[index];
+      return {
+        ...row,
+        heart_rate_bpm: sample.recorded ?? "",
+        heart_rate_filled_bpm: sample.filled ?? "",
+        heart_rate_interpolated: sample.interpolated
+      };
+    });
+  }
+  function fillActivityHeartRate(records) {
+    const filled = interpolateHeartRates(records);
+    return records.map((record, index) => ({
+      ...record,
+      heartRate: filled[index].recorded,
+      filledHeartRate: filled[index].filled,
+      heartRateInterpolated: filled[index].interpolated
+    }));
+  }
+  function filledHeartRate(record) {
+    return finiteHeartRate(record?.filledHeartRate) ?? finiteHeartRate(record?.heartRate);
+  }
+  function fillGap(points, filled, startIndex, endIndex) {
+    const startTime = points[startIndex]?.time;
+    const endTime = points[endIndex]?.time;
+    const startHr = filled[startIndex].recorded;
+    const endHr = filled[endIndex].recorded;
+    const span = endTime - startTime;
+    if (!Number.isFinite(span) || span <= 0) return;
+    for (let index = startIndex + 1; index < endIndex; index += 1) {
+      const time = points[index]?.time;
+      if (!Number.isFinite(time)) continue;
+      const ratio = (time - startTime) / span;
+      filled[index].filled = Math.round(startHr + (endHr - startHr) * ratio);
+      filled[index].interpolated = true;
+    }
+  }
+  function finiteHeartRate(value) {
+    if (value === "" || value == null) return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+
   // src/convert.js
   var RECORD_COLUMNS = [
     ["timestamp", "timestamp"],
@@ -22238,6 +22301,8 @@
     ["enhanced_altitude", "enhanced_altitude_m"],
     ["altitude", "altitude_m"],
     ["heart_rate", "heart_rate_bpm"],
+    ["heart_rate_filled", "heart_rate_filled_bpm"],
+    ["heart_rate_interpolated", "heart_rate_interpolated"],
     ["cadence", "cadence"],
     ["power", "power_w"],
     ["temperature", "temperature_c"],
@@ -22308,8 +22373,10 @@
     });
     const data = await parser.parseAsync(arrayBuffer);
     const pauseIntervals = extractPauses(data.events ?? [], data.records ?? [], data.sessions?.[0]);
-    const records = (data.records ?? []).map(
-      (record) => normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone)
+    const records = fillConvertedHeartRate(
+      (data.records ?? []).map(
+        (record) => normalizeRow(withPace(withPaused(record, pauseIntervals)), RECORD_COLUMNS, timeZone)
+      )
     );
     const laps = (data.laps ?? []).map(
       (lap) => normalizeRow(lap, LAP_COLUMNS, timeZone)
@@ -22618,13 +22685,15 @@
     const data = await parser.parseAsync(arrayBuffer);
     const session = data.sessions?.[0] ?? {};
     const sport = String(session.sport ?? data.sports?.[0]?.sport ?? data.records?.[0]?.activity_type ?? "");
-    const records = (data.records ?? []).filter((record) => record?.timestamp instanceof Date && !Number.isNaN(record.timestamp.getTime())).map((record) => ({
-      timestamp: record.timestamp,
-      time: record.timestamp.getTime(),
-      heartRate: finiteOrNull(record.heart_rate),
-      cadence: finiteOrNull(record.cadence),
-      speed: finiteOrNull(record.speed)
-    }));
+    const records = fillActivityHeartRate(
+      (data.records ?? []).filter((record) => record?.timestamp instanceof Date && !Number.isNaN(record.timestamp.getTime())).map((record) => ({
+        timestamp: record.timestamp,
+        time: record.timestamp.getTime(),
+        heartRate: finiteOrNull(record.heart_rate),
+        cadence: finiteOrNull(record.cadence),
+        speed: finiteOrNull(record.speed)
+      }))
+    );
     return {
       sport,
       manufacturer: data.file_ids?.[0]?.manufacturer ?? "",
@@ -22708,13 +22777,14 @@
         return { ...record, heartRateOriginal: record.heartRate, heartRateCorrected: false };
       }
       const donor = nearestRecord(donorRecords, record.time);
-      if (!donor || donor.heartRate == null || !isPlausibleHeartRate(donor.heartRate)) {
+      const donorHr = filledHeartRate(donor);
+      if (!donor || donorHr == null || !isPlausibleHeartRate(donorHr)) {
         return { ...record, heartRateOriginal: record.heartRate, heartRateCorrected: false };
       }
       return {
         ...record,
         heartRateOriginal: record.heartRate,
-        heartRate: donor.heartRate,
+        heartRate: donorHr,
         heartRateCorrected: true
       };
     });
@@ -22730,11 +22800,11 @@
   }
   function buildSuggestion({ id, lockedFile, section, lockedActivity, donorActivity }) {
     const donorSamples = samplesInRange(donorActivity.records, section.startMs, section.endMs);
-    const donorHeartRates = donorSamples.map((record) => record.heartRate).filter(isPlausibleHeartRate);
+    const donorHeartRates = donorSamples.map((record) => filledHeartRate(record)).filter(isPlausibleHeartRate);
     const donorLockRatio = lockRatio(donorSamples, donorActivity.sport);
     const lockedMedian = median(section.heartRates);
     const donorMedian = median(donorHeartRates);
-    const coverage = section.sampleCount === 0 ? 0 : donorHeartRates.length / section.sampleCount;
+    const coverage = donorCoverage(section, lockedActivity.records, donorActivity.records);
     const delta = lockedMedian == null || donorMedian == null ? null : Math.abs(donorMedian - lockedMedian);
     let reason = "";
     let canReplace = true;
@@ -22846,8 +22916,17 @@
   }
   function overlapEnough(section, donorRecords) {
     return samplesInRange(donorRecords, section.startMs, section.endMs).some(
-      (record) => isPlausibleHeartRate(record.heartRate)
+      (record) => isPlausibleHeartRate(filledHeartRate(record))
     );
+  }
+  function donorCoverage(section, lockedRecords, donorRecords) {
+    const locked = lockedRecords.filter((record) => record.time >= section.startMs && record.time <= section.endMs);
+    if (locked.length === 0) return 0;
+    const covered = locked.filter((record) => {
+      const donor = nearestRecord(donorRecords, record.time);
+      return donor != null && isPlausibleHeartRate(filledHeartRate(donor));
+    }).length;
+    return covered / locked.length;
   }
   function median(values) {
     if (!values.length) return null;
@@ -22913,6 +22992,12 @@
       note.className = "chart-sync";
       note.textContent = syncSummary(sync);
       wrap.appendChild(note);
+    }
+    if (rows.some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true") || (options2.compareRows ?? []).some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true")) {
+      const fillNote = document.createElement("p");
+      fillNote.className = "chart-sync";
+      fillNote.textContent = "Missing heart-rate samples are filled from the previous and next recorded values.";
+      wrap.appendChild(fillNote);
     }
     if (points.length === 0 || available.length === 0) {
       const empty = document.createElement("p");
@@ -23165,7 +23250,8 @@
         timestamp: row.timestamp ?? "",
         time,
         elapsed: numberOrNull(row.elapsed_time_s) ?? (Number.isFinite(time) ? (time - start) / 1e3 : index),
-        heartRate: numberOrNull(row.heart_rate_bpm),
+        heartRate: numberOrNull(row.heart_rate_filled_bpm) ?? numberOrNull(row.heart_rate_bpm),
+        heartRateInterpolated: row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true",
         compareHeartRate: match?.heartRate ?? null,
         elevation: numberOrNull(row.enhanced_altitude_m) ?? numberOrNull(row.altitude_m),
         pace: usefulPace(row.pace_min_per_km),
@@ -23403,7 +23489,7 @@
         timestamp: row.timestamp ?? "",
         latitude: numberOrNull2(row.latitude ?? row.position_lat),
         longitude: numberOrNull2(row.longitude ?? row.position_long),
-        heartRate: numberOrNull2(row.heart_rate_bpm ?? row.heartRate),
+        heartRate: numberOrNull2(row.heart_rate_filled_bpm ?? row.filledHeartRate ?? row.heart_rate_bpm ?? row.heartRate),
         cadence: numberOrNull2(row.cadence)
       };
     }).filter((row) => Number.isFinite(row.time));
@@ -24009,3 +24095,16 @@
     return message || "This file could not be converted.";
   }
 })();
+/*! Bundled license information:
+
+ieee754/index.js:
+  (*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> *)
+
+buffer/index.js:
+  (*!
+   * The buffer module from node.js, for the browser.
+   *
+   * @author   Feross Aboukhadijeh <https://feross.org>
+   * @license  MIT
+   *)
+*/

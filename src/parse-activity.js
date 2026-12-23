@@ -1,4 +1,5 @@
 import FitParser from "fit-file-parser";
+import { fillActivityHeartRate } from "./interpolate-heart-rate.js";
 
 export async function parseFitActivity(arrayBuffer) {
   const parser = new FitParser({
@@ -13,15 +14,17 @@ export async function parseFitActivity(arrayBuffer) {
   const data = await parser.parseAsync(arrayBuffer);
   const session = data.sessions?.[0] ?? {};
   const sport = String(session.sport ?? data.sports?.[0]?.sport ?? data.records?.[0]?.activity_type ?? "");
-  const records = (data.records ?? [])
-    .filter((record) => record?.timestamp instanceof Date && !Number.isNaN(record.timestamp.getTime()))
-    .map((record) => ({
-      timestamp: record.timestamp,
-      time: record.timestamp.getTime(),
-      heartRate: finiteOrNull(record.heart_rate),
-      cadence: finiteOrNull(record.cadence),
-      speed: finiteOrNull(record.speed),
-    }));
+  const records = fillActivityHeartRate(
+    (data.records ?? [])
+      .filter((record) => record?.timestamp instanceof Date && !Number.isNaN(record.timestamp.getTime()))
+      .map((record) => ({
+        timestamp: record.timestamp,
+        time: record.timestamp.getTime(),
+        heartRate: finiteOrNull(record.heart_rate),
+        cadence: finiteOrNull(record.cadence),
+        speed: finiteOrNull(record.speed),
+      })),
+  );
 
   return {
     sport,

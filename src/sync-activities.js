@@ -67,7 +67,7 @@ function normalizeRows(rows) {
         timestamp: row.timestamp ?? "",
         latitude: numberOrNull(row.latitude ?? row.position_lat),
         longitude: numberOrNull(row.longitude ?? row.position_long),
-        heartRate: numberOrNull(row.heart_rate_bpm ?? row.heartRate),
+        heartRate: numberOrNull(row.heart_rate_filled_bpm ?? row.filledHeartRate ?? row.heart_rate_bpm ?? row.heartRate),
         cadence: numberOrNull(row.cadence),
       };
     })

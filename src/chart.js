@@ -54,6 +54,14 @@ export function renderActivityChart(rows, options = {}) {
     wrap.appendChild(note);
   }
 
+  if (rows.some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true")
+    || (options.compareRows ?? []).some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true")) {
+    const fillNote = document.createElement("p");
+    fillNote.className = "chart-sync";
+    fillNote.textContent = "Missing heart-rate samples are filled from the previous and next recorded values.";
+    wrap.appendChild(fillNote);
+  }
+
   if (points.length === 0 || available.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
@@ -350,7 +358,8 @@ function toPoints(rows, compareRows, sync) {
         timestamp: row.timestamp ?? "",
         time,
         elapsed: numberOrNull(row.elapsed_time_s) ?? (Number.isFinite(time) ? (time - start) / 1000 : index),
-        heartRate: numberOrNull(row.heart_rate_bpm),
+        heartRate: numberOrNull(row.heart_rate_filled_bpm) ?? numberOrNull(row.heart_rate_bpm),
+        heartRateInterpolated: row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true",
         compareHeartRate: match?.heartRate ?? null,
         elevation: numberOrNull(row.enhanced_altitude_m) ?? numberOrNull(row.altitude_m),
         pace: usefulPace(row.pace_min_per_km),

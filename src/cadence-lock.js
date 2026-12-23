@@ -1,3 +1,5 @@
+import { filledHeartRate } from "./interpolate-heart-rate.js";
+
 const LOCK_TOLERANCE_BPM = 6;
 const MIN_SECTION_SECONDS = 20;
 const MIN_LOCKED_RATIO = 0.7;
@@ -77,14 +79,15 @@ export function applyHeartRateFixes(targetRecords, donorRecords, suggestions, se
     }
 
     const donor = nearestRecord(donorRecords, record.time);
-    if (!donor || donor.heartRate == null || !isPlausibleHeartRate(donor.heartRate)) {
+    const donorHr = filledHeartRate(donor);
+    if (!donor || donorHr == null || !isPlausibleHeartRate(donorHr)) {
       return { ...record, heartRateOriginal: record.heartRate, heartRateCorrected: false };
     }
 
     return {
       ...record,
       heartRateOriginal: record.heartRate,
-      heartRate: donor.heartRate,
+      heartRate: donorHr,
       heartRateCorrected: true,
     };
   });
@@ -103,11 +106,11 @@ export function lockMatch(record, sport) {
 
 function buildSuggestion({ id, lockedFile, section, lockedActivity, donorActivity }) {
   const donorSamples = samplesInRange(donorActivity.records, section.startMs, section.endMs);
-  const donorHeartRates = donorSamples.map((record) => record.heartRate).filter(isPlausibleHeartRate);
+  const donorHeartRates = donorSamples.map((record) => filledHeartRate(record)).filter(isPlausibleHeartRate);
   const donorLockRatio = lockRatio(donorSamples, donorActivity.sport);
   const lockedMedian = median(section.heartRates);
   const donorMedian = median(donorHeartRates);
-  const coverage = section.sampleCount === 0 ? 0 : donorHeartRates.length / section.sampleCount;
+  const coverage = donorCoverage(section, lockedActivity.records, donorActivity.records);
   const delta = lockedMedian == null || donorMedian == null ? null : Math.abs(donorMedian - lockedMedian);
 
   let reason = "";
@@ -233,8 +236,18 @@ function overlapRange(left, right) {
 
 function overlapEnough(section, donorRecords) {
   return samplesInRange(donorRecords, section.startMs, section.endMs).some((record) =>
-    isPlausibleHeartRate(record.heartRate),
+    isPlausibleHeartRate(filledHeartRate(record)),
   );
+}
+
+function donorCoverage(section, lockedRecords, donorRecords) {
+  const locked = lockedRecords.filter((record) => record.time >= section.startMs && record.time <= section.endMs);
+  if (locked.length === 0) return 0;
+  const covered = locked.filter((record) => {
+    const donor = nearestRecord(donorRecords, record.time);
+    return donor != null && isPlausibleHeartRate(filledHeartRate(donor));
+  }).length;
+  return covered / locked.length;
 }
 
 function median(values) {
