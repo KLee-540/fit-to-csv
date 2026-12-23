@@ -401,13 +401,23 @@ function toPoints(rows, compareRows, sync) {
 }
 
 function nearestCompare(rows, time) {
-  let best = null;
-  let bestDelta = Infinity;
-  for (const row of rows) {
-    const delta = Math.abs(row.time - time);
-    if (delta < bestDelta) {
-      best = row;
-      bestDelta = delta;
+  if (!rows.length) return null;
+
+  let low = 0;
+  let high = rows.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (rows[mid].time < time) low = mid + 1;
+    else high = mid;
+  }
+
+  let best = rows[low];
+  let bestDelta = Math.abs(best.time - time);
+  if (low > 0) {
+    const previousDelta = Math.abs(rows[low - 1].time - time);
+    if (previousDelta <= bestDelta) {
+      best = rows[low - 1];
+      bestDelta = previousDelta;
     }
   }
   return bestDelta <= 3000 ? best : null;

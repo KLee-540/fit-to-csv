@@ -23294,13 +23294,21 @@
     );
   }
   function nearestCompare(rows, time) {
-    let best = null;
-    let bestDelta = Infinity;
-    for (const row of rows) {
-      const delta = Math.abs(row.time - time);
-      if (delta < bestDelta) {
-        best = row;
-        bestDelta = delta;
+    if (!rows.length) return null;
+    let low = 0;
+    let high = rows.length - 1;
+    while (low < high) {
+      const mid = low + high >> 1;
+      if (rows[mid].time < time) low = mid + 1;
+      else high = mid;
+    }
+    let best = rows[low];
+    let bestDelta = Math.abs(best.time - time);
+    if (low > 0) {
+      const previousDelta = Math.abs(rows[low - 1].time - time);
+      if (previousDelta <= bestDelta) {
+        best = rows[low - 1];
+        bestDelta = previousDelta;
       }
     }
     return bestDelta <= 3e3 ? best : null;
@@ -23475,6 +23483,7 @@
   var COARSE_STEP_MS = 5e3;
   var FINE_STEP_MS = 1e3;
   var GPS_MATCH_METERS = 40;
+  var GPS_ALIGNED_METERS = 15;
   function syncActivityRows(primaryRows, secondaryRows) {
     const primary = normalizeRows(primaryRows);
     const secondary = normalizeRows(secondaryRows);
@@ -23484,11 +23493,13 @@
     let method = "timestamp";
     if (primaryGps.length >= 5 && secondaryGps.length >= 5) {
       const timestampDistance = medianGpsDistance(primaryGps, secondaryGps, 0);
-      const gpsOffset = estimateGpsOffset(primaryGps, secondaryGps);
-      const gpsDistance = medianGpsDistance(primaryGps, secondaryGps, gpsOffset);
-      if (Number.isFinite(gpsDistance) && (gpsDistance + 5 < timestampDistance || timestampDistance > 80)) {
-        offsetMs = gpsOffset;
-        method = "gps";
+      if (!Number.isFinite(timestampDistance) || timestampDistance > GPS_ALIGNED_METERS) {
+        const gpsOffset = estimateGpsOffset(primaryGps, secondaryGps);
+        const gpsDistance = medianGpsDistance(primaryGps, secondaryGps, gpsOffset);
+        if (Number.isFinite(gpsDistance) && (gpsDistance + 5 < timestampDistance || timestampDistance > 80)) {
+          offsetMs = gpsOffset;
+          method = "gps";
+        }
       }
     } else if (!rangesOverlap(primary, secondary)) {
       offsetMs = (primary[0]?.time ?? 0) - (secondary[0]?.time ?? 0);
@@ -23503,13 +23514,20 @@
   }
   function nearestSyncedRow(rows, time, windowMs = MATCH_WINDOW_MS2) {
     if (!rows.length) return null;
-    let best = rows[0];
+    let low = 0;
+    let high = rows.length - 1;
+    while (low < high) {
+      const mid = low + high >> 1;
+      if (rows[mid].time < time) low = mid + 1;
+      else high = mid;
+    }
+    let best = rows[low];
     let bestDelta = Math.abs(best.time - time);
-    for (const row of rows) {
-      const delta = Math.abs(row.time - time);
-      if (delta < bestDelta) {
-        best = row;
-        bestDelta = delta;
+    if (low > 0) {
+      const previousDelta = Math.abs(rows[low - 1].time - time);
+      if (previousDelta <= bestDelta) {
+        best = rows[low - 1];
+        bestDelta = previousDelta;
       }
     }
     return bestDelta <= windowMs ? best : null;
@@ -23533,7 +23551,7 @@
         pace: numberOrNull2(row.pace_min_per_km ?? row.pace),
         cadence: numberOrNull2(row.cadence)
       };
-    }).filter((row) => Number.isFinite(row.time));
+    }).filter((row) => Number.isFinite(row.time)).sort((left, right) => left.time - right.time);
   }
   function estimateGpsOffset(primaryGps, secondaryGps) {
     let bestOffset = 0;
@@ -23716,16 +23734,21 @@
     }
     setStatus("Comparing heart rate and cadence\u2026");
     try {
-      const loaded = [];
-      for (const file of files) {
-        const buffer = await file.arrayBuffer();
-        loaded.push({
-          name: file.name,
-          buffer,
-          activity: await parseFitActivity(buffer),
-          result: await convertFit(buffer, { timeZone: timeZoneSelect.value })
-        });
-      }
+      const loaded = await Promise.all(
+        files.map(async (file) => {
+          const buffer = await file.arrayBuffer();
+          const [activity, result] = await Promise.all([
+            parseFitActivity(buffer.slice(0)),
+            convertFit(buffer.slice(0), { timeZone: timeZoneSelect.value })
+          ]);
+          return {
+            name: file.name,
+            buffer,
+            activity,
+            result
+          };
+        })
+      );
       const [first, second] = loaded;
       const target = pickDefaultTarget(first, second);
       const source = target === first ? second : first;
@@ -23831,8 +23854,12 @@
     });
     card.appendChild(chooser);
     const chartRows = compare.corrected?.rows ?? compare.target.result.records.rows;
-    const sync = syncActivityRows(chartRows, compare.source.result.records.rows);
-    compare.sync = sync;
+    const syncKey = `${compare.target.name}:${compare.source.name}:${compare.corrected ? "corrected" : "raw"}`;
+    if (compare.syncKey !== syncKey || !compare.sync) {
+      compare.sync = syncActivityRows(chartRows, compare.source.result.records.rows);
+      compare.syncKey = syncKey;
+    }
+    const sync = compare.sync;
     card.appendChild(renderActivityChart(chartRows, {
       formatTime: formatDisplayTimestamp,
       compareRows: compare.source.result.records.rows,

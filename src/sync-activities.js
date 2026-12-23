@@ -3,6 +3,7 @@ const SEARCH_RANGE_MS = 15 * 60 * 1000;
 const COARSE_STEP_MS = 5000;
 const FINE_STEP_MS = 1000;
 const GPS_MATCH_METERS = 40;
+const GPS_ALIGNED_METERS = 15;
 
 export function syncActivityRows(primaryRows, secondaryRows) {
   const primary = normalizeRows(primaryRows);
@@ -15,11 +16,13 @@ export function syncActivityRows(primaryRows, secondaryRows) {
 
   if (primaryGps.length >= 5 && secondaryGps.length >= 5) {
     const timestampDistance = medianGpsDistance(primaryGps, secondaryGps, 0);
-    const gpsOffset = estimateGpsOffset(primaryGps, secondaryGps);
-    const gpsDistance = medianGpsDistance(primaryGps, secondaryGps, gpsOffset);
-    if (Number.isFinite(gpsDistance) && (gpsDistance + 5 < timestampDistance || timestampDistance > 80)) {
-      offsetMs = gpsOffset;
-      method = "gps";
+    if (!Number.isFinite(timestampDistance) || timestampDistance > GPS_ALIGNED_METERS) {
+      const gpsOffset = estimateGpsOffset(primaryGps, secondaryGps);
+      const gpsDistance = medianGpsDistance(primaryGps, secondaryGps, gpsOffset);
+      if (Number.isFinite(gpsDistance) && (gpsDistance + 5 < timestampDistance || timestampDistance > 80)) {
+        offsetMs = gpsOffset;
+        method = "gps";
+      }
     }
   } else if (!rangesOverlap(primary, secondary)) {
     offsetMs = (primary[0]?.time ?? 0) - (secondary[0]?.time ?? 0);
@@ -36,13 +39,22 @@ export function syncActivityRows(primaryRows, secondaryRows) {
 
 export function nearestSyncedRow(rows, time, windowMs = MATCH_WINDOW_MS) {
   if (!rows.length) return null;
-  let best = rows[0];
+
+  let low = 0;
+  let high = rows.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (rows[mid].time < time) low = mid + 1;
+    else high = mid;
+  }
+
+  let best = rows[low];
   let bestDelta = Math.abs(best.time - time);
-  for (const row of rows) {
-    const delta = Math.abs(row.time - time);
-    if (delta < bestDelta) {
-      best = row;
-      bestDelta = delta;
+  if (low > 0) {
+    const previousDelta = Math.abs(rows[low - 1].time - time);
+    if (previousDelta <= bestDelta) {
+      best = rows[low - 1];
+      bestDelta = previousDelta;
     }
   }
   return bestDelta <= windowMs ? best : null;
@@ -72,7 +84,8 @@ function normalizeRows(rows) {
         cadence: numberOrNull(row.cadence),
       };
     })
-    .filter((row) => Number.isFinite(row.time));
+    .filter((row) => Number.isFinite(row.time))
+    .sort((left, right) => left.time - right.time);
 }
 
 function estimateGpsOffset(primaryGps, secondaryGps) {

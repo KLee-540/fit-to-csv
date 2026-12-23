@@ -118,16 +118,21 @@ async function handleCompareFiles(files) {
 
   setStatus("Comparing heart rate and cadence…");
   try {
-    const loaded = [];
-    for (const file of files) {
-      const buffer = await file.arrayBuffer();
-      loaded.push({
-        name: file.name,
-        buffer,
-        activity: await parseFitActivity(buffer),
-        result: await convertFit(buffer, { timeZone: timeZoneSelect.value }),
-      });
-    }
+    const loaded = await Promise.all(
+      files.map(async (file) => {
+        const buffer = await file.arrayBuffer();
+        const [activity, result] = await Promise.all([
+          parseFitActivity(buffer.slice(0)),
+          convertFit(buffer.slice(0), { timeZone: timeZoneSelect.value }),
+        ]);
+        return {
+          name: file.name,
+          buffer,
+          activity,
+          result,
+        };
+      }),
+    );
 
     const [first, second] = loaded;
     const target = pickDefaultTarget(first, second);
@@ -250,8 +255,12 @@ function renderCompare(compare) {
   card.appendChild(chooser);
 
   const chartRows = compare.corrected?.rows ?? compare.target.result.records.rows;
-  const sync = syncActivityRows(chartRows, compare.source.result.records.rows);
-  compare.sync = sync;
+  const syncKey = `${compare.target.name}:${compare.source.name}:${compare.corrected ? "corrected" : "raw"}`;
+  if (compare.syncKey !== syncKey || !compare.sync) {
+    compare.sync = syncActivityRows(chartRows, compare.source.result.records.rows);
+    compare.syncKey = syncKey;
+  }
+  const sync = compare.sync;
   card.appendChild(renderActivityChart(chartRows, {
     formatTime: formatDisplayTimestamp,
     compareRows: compare.source.result.records.rows,
