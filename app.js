@@ -6,11 +6,7 @@
   var __getProtoOf = Object.getPrototypeOf;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __commonJS = (cb, mod) => function __require() {
-    try {
-      return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
-    } catch (e) {
-      throw mod = 0, e;
-    }
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
@@ -133,6 +129,7 @@
   // node_modules/ieee754/index.js
   var require_ieee754 = __commonJS({
     "node_modules/ieee754/index.js"(exports) {
+      /*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> */
       exports.read = function(buffer, offset, isLE, mLen, nBytes) {
         var e, m;
         var eLen = nBytes * 8 - mLen - 1;
@@ -217,6 +214,12 @@
   var require_buffer = __commonJS({
     "node_modules/buffer/index.js"(exports) {
       "use strict";
+      /*!
+       * The buffer module from node.js, for the browser.
+       *
+       * @author   Feross Aboukhadijeh <https://feross.org>
+       * @license  MIT
+       */
       var base64 = require_base64_js();
       var ieee754 = require_ieee754();
       var customInspectSymbol = typeof Symbol === "function" && typeof Symbol["for"] === "function" ? Symbol["for"]("nodejs.util.inspect.custom") : null;
@@ -20558,7 +20561,7 @@
   var MonitoringTimestampMask = 65535;
   var MonitoringTimestampPeriod = MonitoringTimestampMask + 1;
   var GarminTimeOffset = 6310656e5;
-  var InvalidFieldData = /* @__PURE__ */ Symbol("invalid FIT field data");
+  var InvalidFieldData = Symbol("invalid FIT field data");
   var formatTypeMetadata = /* @__PURE__ */ new Map();
   var uint8CompatibleTypes = /* @__PURE__ */ new Set(["enum", "uint8", "byte"]);
   function retainsRawMessages(options2) {
@@ -23077,6 +23080,7 @@
       available.unshift({ ...ELEVATION_SERIES, shadeOnly: true });
     }
     const compareLabel = options2.compareRows ? options2.compareLabel ?? "Second file" : null;
+    const primaryLabel = options2.compareRows ? options2.primaryLabel ?? null : null;
     const compareSeries = new Set(
       SERIES.filter((series) => points.some((point) => point[COMPARE_KEYS[series.key]] != null)).map((series) => series.key)
     );
@@ -23088,11 +23092,12 @@
     legend.className = "chart-legend";
     for (const series of available) {
       const item = document.createElement("span");
-      item.innerHTML = series.key === "elevation" || series.key === "heartRate" && points.some((point) => point.elevation != null) ? `<i class="shade" style="background:${ELEVATION_SERIES.color}"></i>Elevation shade` : `<i style="background:${series.color}"></i>${series.label}`;
+      const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
+      item.innerHTML = series.key === "elevation" || series.key === "heartRate" && points.some((point) => point.elevation != null) ? `<i class="shade" style="background:${ELEVATION_SERIES.color}"></i>Elevation shade` : `<i style="background:${series.color}"></i>${primaryPrefix}${series.label}`;
       if (series.key === "heartRate" && points.some((point) => point.elevation != null)) {
         legend.appendChild(item);
         const hr = document.createElement("span");
-        hr.innerHTML = `<i style="background:${series.color}"></i>${series.label}`;
+        hr.innerHTML = `<i style="background:${series.color}"></i>${primaryPrefix}${series.label}`;
         legend.appendChild(hr);
       } else {
         legend.appendChild(item);
@@ -23219,7 +23224,7 @@
         placeHoverDot(compareHoverDots[index], point[COMPARE_KEYS[series.key]], px, scale);
       });
       tooltip.hidden = false;
-      tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries);
+      tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries, primaryLabel);
       const wrapRect = wrap.getBoundingClientRect();
       const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - 240);
       const top = Math.max(event.clientY - wrapRect.top - 18, 8);
@@ -23534,11 +23539,12 @@
     }
     return best;
   }
-  function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries) {
+  function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel) {
     const rows = [
       `<strong>${escapeHtml(formatTime(point.timestamp))}</strong>`,
       `<span>Activity elapsed time: ${escapeHtml(formatElapsed(point.elapsed))}</span>`
     ];
+    const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
     for (const series of seriesList) {
       if (series.shadeOnly) {
         rows.push(`<span><i class="shade" style="background:${series.color}"></i>Elevation: ${point.elevation == null ? "n/a" : `${point.elevation.toFixed(1)} m`}</span>`);
@@ -23546,7 +23552,7 @@
       }
       const value = point[series.key];
       rows.push(
-        `<span><i style="background:${series.color}"></i>${series.label}: ${value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`}</span>`
+        `<span><i style="background:${series.color}"></i>${primaryPrefix}${series.label}: ${value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`}</span>`
       );
       if (series.key === "heartRate" && point.elevation != null) {
         rows.push(`<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`);
@@ -23560,10 +23566,12 @@
       }
     }
     if (point.latitude != null && point.longitude != null) {
-      rows.push(`<span>GPS ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
+      const gpsLabel = primaryLabel ? `${escapeHtml(primaryLabel)} GPS` : "GPS";
+      rows.push(`<span>${gpsLabel} ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
     }
     if (point.compareLatitude != null && point.compareLongitude != null) {
-      rows.push(`<span>Second GPS ${point.compareLatitude.toFixed(5)}, ${point.compareLongitude.toFixed(5)}</span>`);
+      const gpsLabel = compareLabel ? `${escapeHtml(compareLabel)} GPS` : "Second GPS";
+      rows.push(`<span>${gpsLabel} ${point.compareLatitude.toFixed(5)}, ${point.compareLongitude.toFixed(5)}</span>`);
     }
     if (point.gpsDistance != null) {
       rows.push(`<span>GPS difference ${point.gpsDistance.toFixed(1)} m</span>`);
@@ -23997,6 +24005,10 @@
     </div>
   `;
     card.querySelector(".meta").textContent = describeCompare(compare);
+    const fileKey = document.createElement("p");
+    fileKey.className = "file-key";
+    fileKey.textContent = `A: ${compare.first.name} \xB7 B: ${compare.second.name}`;
+    card.appendChild(fileKey);
     const chooser = document.createElement("div");
     chooser.className = "compare-controls";
     chooser.innerHTML = `
@@ -24009,7 +24021,7 @@
     for (const file of [compare.first, compare.second]) {
       const option = document.createElement("option");
       option.value = file.name;
-      option.textContent = file.name;
+      option.textContent = `${compareLetter(compare, file)} \xB7 ${file.name}`;
       option.selected = file.name === compare.targetName;
       select.appendChild(option);
     }
@@ -24034,7 +24046,8 @@
     card.appendChild(renderActivityChart(chartRows, {
       formatTime: formatDisplayTimestamp,
       compareRows: compare.source.result.records.rows,
-      compareLabel: compare.source.name,
+      compareLabel: compareLetter(compare, compare.source),
+      primaryLabel: compareLetter(compare, compare.target),
       sync,
       highlightRanges: targetSuggestions.filter((suggestion) => suggestion.canReplace).map((suggestion) => ({
         id: suggestion.id,
@@ -24300,11 +24313,14 @@
     ].filter(Boolean);
     return bits.join(" \xB7 ");
   }
+  function compareLetter(compare, file) {
+    return file === compare.first ? "A" : "B";
+  }
   function describeCompare(compare) {
     const overlap = compare.analysis.overlap.overlap_s;
     return [
-      `Correcting ${compare.target.name}`,
-      `using ${compare.source.name}`,
+      `Correcting ${compareLetter(compare, compare.target)}`,
+      `using ${compareLetter(compare, compare.source)}`,
       overlap > 0 ? `${formatDuration(overlap)} overlap` : "no overlap"
     ].join(" \xB7 ");
   }
@@ -24372,16 +24388,3 @@
     return message || "This file could not be converted.";
   }
 })();
-/*! Bundled license information:
-
-ieee754/index.js:
-  (*! ieee754. BSD-3-Clause License. Feross Aboukhadijeh <https://feross.org/opensource> *)
-
-buffer/index.js:
-  (*!
-   * The buffer module from node.js, for the browser.
-   *
-   * @author   Feross Aboukhadijeh <https://feross.org>
-   * @license  MIT
-   *)
-*/
