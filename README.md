@@ -31,7 +31,7 @@ If a file records heart rate only every few seconds, the missing samples between
 - **Summary**: session totals such as distance, duration, paused time, ascent, and calories
 - **Corrected records**: the same track points after you approve heart-rate replacements, with the original heart rate kept in `heart_rate_original_bpm`
 
-On-screen times are shown in local time. CSV timestamps can be exported in local time or UTC. Distances are metres, speeds are km/h.
+On-screen times show the local clock time as h:mm:ss am/pm. CSV timestamps can be exported in local time or UTC. Distances are metres, speeds are km/h.
 
 ## Notes
 

@@ -22575,7 +22575,14 @@
   function formatDisplayTimestamp(value) {
     const date = value instanceof Date ? value : new Date(value);
     if (Number.isNaN(date.getTime())) return value == null ? "" : String(value);
-    return formatTimestamp(date, "local");
+    const parts = new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true
+    }).formatToParts(date);
+    const get = (type) => parts.find((part) => part.type === type)?.value ?? "";
+    return `${get("hour")}:${get("minute")}:${get("second")} ${get("dayPeriod").toLowerCase()}`;
   }
   function formatTimestamp(date, timeZone) {
     if (Number.isNaN(date.getTime())) return "";
