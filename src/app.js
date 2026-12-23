@@ -229,6 +229,11 @@ function renderCompare(compare) {
   `;
   card.querySelector(".meta").textContent = describeCompare(compare);
 
+  const fileKey = document.createElement("p");
+  fileKey.className = "file-key";
+  fileKey.textContent = `A: ${compare.first.name} · B: ${compare.second.name}`;
+  card.appendChild(fileKey);
+
   const chooser = document.createElement("div");
   chooser.className = "compare-controls";
   chooser.innerHTML = `
@@ -241,7 +246,7 @@ function renderCompare(compare) {
   for (const file of [compare.first, compare.second]) {
     const option = document.createElement("option");
     option.value = file.name;
-    option.textContent = file.name;
+    option.textContent = `${compareLetter(compare, file)} · ${file.name}`;
     option.selected = file.name === compare.targetName;
     select.appendChild(option);
   }
@@ -267,7 +272,8 @@ function renderCompare(compare) {
   card.appendChild(renderActivityChart(chartRows, {
     formatTime: formatDisplayTimestamp,
     compareRows: compare.source.result.records.rows,
-    compareLabel: compare.source.name,
+    compareLabel: compareLetter(compare, compare.source),
+    primaryLabel: compareLetter(compare, compare.target),
     sync,
     highlightRanges: targetSuggestions
       .filter((suggestion) => suggestion.canReplace)
@@ -583,11 +589,15 @@ function describe(item) {
   return bits.join(" · ");
 }
 
+function compareLetter(compare, file) {
+  return file === compare.first ? "A" : "B";
+}
+
 function describeCompare(compare) {
   const overlap = compare.analysis.overlap.overlap_s;
   return [
-    `Correcting ${compare.target.name}`,
-    `using ${compare.source.name}`,
+    `Correcting ${compareLetter(compare, compare.target)}`,
+    `using ${compareLetter(compare, compare.source)}`,
     overlap > 0 ? `${formatDuration(overlap)} overlap` : "no overlap",
   ].join(" · ");
 }

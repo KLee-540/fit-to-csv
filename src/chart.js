@@ -26,6 +26,7 @@ export function renderActivityChart(rows, options = {}) {
     available.unshift({ ...ELEVATION_SERIES, shadeOnly: true });
   }
   const compareLabel = options.compareRows ? options.compareLabel ?? "Second file" : null;
+  const primaryLabel = options.compareRows ? options.primaryLabel ?? null : null;
   const compareSeries = new Set(
     SERIES.filter((series) => points.some((point) => point[COMPARE_KEYS[series.key]] != null)).map((series) => series.key),
   );
@@ -38,13 +39,14 @@ export function renderActivityChart(rows, options = {}) {
   legend.className = "chart-legend";
   for (const series of available) {
     const item = document.createElement("span");
+    const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
     item.innerHTML = series.key === "elevation" || (series.key === "heartRate" && points.some((point) => point.elevation != null))
       ? `<i class="shade" style="background:${ELEVATION_SERIES.color}"></i>Elevation shade`
-      : `<i style="background:${series.color}"></i>${series.label}`;
+      : `<i style="background:${series.color}"></i>${primaryPrefix}${series.label}`;
     if (series.key === "heartRate" && points.some((point) => point.elevation != null)) {
       legend.appendChild(item);
       const hr = document.createElement("span");
-      hr.innerHTML = `<i style="background:${series.color}"></i>${series.label}`;
+      hr.innerHTML = `<i style="background:${series.color}"></i>${primaryPrefix}${series.label}`;
       legend.appendChild(hr);
     } else {
       legend.appendChild(item);
@@ -189,7 +191,7 @@ export function renderActivityChart(rows, options = {}) {
     });
 
     tooltip.hidden = false;
-    tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries);
+    tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries, primaryLabel);
     const wrapRect = wrap.getBoundingClientRect();
     const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - 240);
     const top = Math.max(event.clientY - wrapRect.top - 18, 8);
@@ -558,11 +560,12 @@ function nearestPoint(points, x, xScale) {
   return best;
 }
 
-function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries) {
+function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel) {
   const rows = [
     `<strong>${escapeHtml(formatTime(point.timestamp))}</strong>`,
     `<span>Activity elapsed time: ${escapeHtml(formatElapsed(point.elapsed))}</span>`,
   ];
+  const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
   for (const series of seriesList) {
     if (series.shadeOnly) {
       rows.push(`<span><i class="shade" style="background:${series.color}"></i>Elevation: ${point.elevation == null ? "n/a" : `${point.elevation.toFixed(1)} m`}</span>`);
@@ -570,7 +573,7 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries)
     }
     const value = point[series.key];
     rows.push(
-      `<span><i style="background:${series.color}"></i>${series.label}: ${
+      `<span><i style="background:${series.color}"></i>${primaryPrefix}${series.label}: ${
         value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`
       }</span>`,
     );
@@ -588,10 +591,12 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries)
     }
   }
   if (point.latitude != null && point.longitude != null) {
-    rows.push(`<span>GPS ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
+    const gpsLabel = primaryLabel ? `${escapeHtml(primaryLabel)} GPS` : "GPS";
+    rows.push(`<span>${gpsLabel} ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
   }
   if (point.compareLatitude != null && point.compareLongitude != null) {
-    rows.push(`<span>Second GPS ${point.compareLatitude.toFixed(5)}, ${point.compareLongitude.toFixed(5)}</span>`);
+    const gpsLabel = compareLabel ? `${escapeHtml(compareLabel)} GPS` : "Second GPS";
+    rows.push(`<span>${gpsLabel} ${point.compareLatitude.toFixed(5)}, ${point.compareLongitude.toFixed(5)}</span>`);
   }
   if (point.gpsDistance != null) {
     rows.push(`<span>GPS difference ${point.gpsDistance.toFixed(1)} m</span>`);
