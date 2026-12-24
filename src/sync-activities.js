@@ -82,6 +82,7 @@ function normalizeRows(rows) {
         heartRate: numberOrNull(row.heart_rate_filled_bpm ?? row.filledHeartRate ?? row.heart_rate_bpm ?? row.heartRate),
         pace: numberOrNull(row.pace_min_per_km ?? row.pace),
         cadence: numberOrNull(row.cadence),
+        elevation: numberOrNull(row.enhanced_altitude_m ?? row.altitude_m ?? row.elevation),
       };
     })
     .filter((row) => Number.isFinite(row.time))

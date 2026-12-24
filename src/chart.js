@@ -3,7 +3,6 @@ const SERIES = [
   { key: "pace", label: "Pace", unit: "min/km", color: "#2f5d8d", invert: true },
   { key: "cadence", label: "Cadence", unit: "rpm", color: "#6b4c9a" },
 ];
-const COMPARE_COLOR = "#c47b2b";
 const COMPARE_KEYS = {
   heartRate: "compareHeartRate",
   pace: "comparePace",
@@ -37,48 +36,25 @@ export function renderActivityChart(rows, options = {}) {
   heading.innerHTML = `<h3>Activity graph</h3>`;
   const legend = document.createElement("div");
   legend.className = "chart-legend";
+  const hasElevation = points.some((point) => point.elevation != null || point.compareElevation != null);
   for (const series of available) {
+    if (series.shadeOnly) continue;
     const item = document.createElement("span");
-    const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
-    item.innerHTML = series.key === "elevation" || (series.key === "heartRate" && points.some((point) => point.elevation != null))
-      ? `<i class="shade" style="background:${ELEVATION_SERIES.color}"></i>Elevation shade`
-      : `<i style="background:${series.color}"></i>${primaryPrefix}${series.label}`;
-    if (series.key === "heartRate" && points.some((point) => point.elevation != null)) {
-      legend.appendChild(item);
-      const hr = document.createElement("span");
-      hr.innerHTML = `<i style="background:${series.color}"></i>${primaryPrefix}${series.label}`;
-      legend.appendChild(hr);
-    } else {
-      legend.appendChild(item);
-    }
-    if (compareSeries.has(series.key)) {
-      const compareItem = document.createElement("span");
-      compareItem.innerHTML = `<i style="background:${COMPARE_COLOR}"></i>${escapeHtml(compareLabel)} ${series.label.toLowerCase()}`;
-      legend.appendChild(compareItem);
-    }
-    if (series.key === "heartRate" && highlightRanges.some((range) => range.selected)) {
-      const selectedItem = document.createElement("span");
-      selectedItem.innerHTML = `<i class="shade selected"></i>Selected for replacement`;
-      legend.appendChild(selectedItem);
-    }
+    item.innerHTML = `<i style="background:${series.color}"></i>${series.label}`;
+    legend.appendChild(item);
+  }
+  if (hasElevation) {
+    const elevationItem = document.createElement("span");
+    elevationItem.innerHTML = `<i class="shade" style="background:${ELEVATION_SERIES.color}"></i>Elevation`;
+    legend.appendChild(elevationItem);
+  }
+  if (highlightRanges.length > 0) {
+    const selectedItem = document.createElement("span");
+    selectedItem.innerHTML = `<i class="shade selected"></i>Selected`;
+    legend.appendChild(selectedItem);
   }
   heading.appendChild(legend);
   wrap.appendChild(heading);
-
-  if (sync) {
-    const note = document.createElement("p");
-    note.className = "chart-sync";
-    note.textContent = syncSummary(sync);
-    wrap.appendChild(note);
-  }
-
-  if (rows.some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true")
-    || (options.compareRows ?? []).some((row) => row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true")) {
-    const fillNote = document.createElement("p");
-    fillNote.className = "chart-sync";
-    fillNote.textContent = "Missing heart-rate samples are connected with a linear line from the previous and next recorded values.";
-    wrap.appendChild(fillNote);
-  }
 
   if (points.length === 0 || available.length === 0) {
     const empty = document.createElement("p");
@@ -93,7 +69,7 @@ export function renderActivityChart(rows, options = {}) {
   const panelHeight = 132;
   const gap = 18;
   const hasElevationShade = points.some((point) => point.elevation != null);
-  const pad = { top: 28, right: hasElevationShade ? 52 : 18, bottom: 28, left: 58 };
+  const pad = { top: 28, right: 18, bottom: 28, left: 18 };
   const height = pad.top + available.length * panelHeight + (available.length - 1) * gap + 8;
   const plotWidth = width - pad.left - pad.right;
   const plotHeight = panelHeight - pad.top - pad.bottom;
@@ -126,6 +102,7 @@ export function renderActivityChart(rows, options = {}) {
       scale,
       hasElevationShade,
       series.key === "heartRate" ? highlightRanges : [],
+      primaryLabel,
     );
     return { series, top, scale };
   });
@@ -141,10 +118,11 @@ export function renderActivityChart(rows, options = {}) {
     return line;
   });
 
+  const aIsPrimary = primaryLabel !== "B";
   const hoverDots = panels.map(({ series }) => {
     const dot = document.createElementNS(svgNS, "circle");
     dot.setAttribute("r", "5");
-    dot.setAttribute("fill", series.color);
+    dot.setAttribute("fill", aIsPrimary || !primaryLabel ? series.color : lighterColor(series.color));
     dot.setAttribute("stroke", "#fffdf8");
     dot.setAttribute("stroke-width", "2");
     dot.setAttribute("visibility", "hidden");
@@ -152,10 +130,10 @@ export function renderActivityChart(rows, options = {}) {
     return dot;
   });
 
-  const compareHoverDots = panels.map(() => {
+  const compareHoverDots = panels.map(({ series }) => {
     const dot = document.createElementNS(svgNS, "circle");
     dot.setAttribute("r", "4.5");
-    dot.setAttribute("fill", COMPARE_COLOR);
+    dot.setAttribute("fill", aIsPrimary ? lighterColor(series.color) : series.color);
     dot.setAttribute("stroke", "#fffdf8");
     dot.setAttribute("stroke-width", "2");
     dot.setAttribute("visibility", "hidden");
@@ -166,7 +144,7 @@ export function renderActivityChart(rows, options = {}) {
   wrap.appendChild(svg);
 
   const tooltip = document.createElement("div");
-  tooltip.className = "chart-tooltip";
+  tooltip.className = compareLabel || primaryLabel ? "chart-tooltip is-compare" : "chart-tooltip";
   tooltip.hidden = true;
   wrap.appendChild(tooltip);
 
@@ -191,9 +169,10 @@ export function renderActivityChart(rows, options = {}) {
     });
 
     tooltip.hidden = false;
-    tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries, primaryLabel);
+    tooltip.innerHTML = tooltipHtml(point, available, formatTime, compareLabel, compareSeries, primaryLabel, points);
     const wrapRect = wrap.getBoundingClientRect();
-    const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - 240);
+    const tooltipWidth = tooltip.offsetWidth || 240;
+    const left = Math.min(Math.max(event.clientX - wrapRect.left + 14, 8), wrapRect.width - tooltipWidth - 8);
     const top = Math.max(event.clientY - wrapRect.top - 18, 8);
     tooltip.style.left = `${left}px`;
     tooltip.style.top = `${top}px`;
@@ -222,10 +201,7 @@ export function renderActivityChart(rows, options = {}) {
   return wrap;
 }
 
-function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade, highlightRanges = []) {
-  const values = seriesValues(points, series);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade, highlightRanges = [], primaryLabel = null) {
   const shadeElevation = hasElevationShade && (series.key === "heartRate" || series.shadeOnly);
 
   const title = document.createElementNS(svgNS, "text");
@@ -235,14 +211,14 @@ function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, 
   title.setAttribute("font-size", "12");
   title.setAttribute("font-weight", "700");
   title.textContent = series.shadeOnly
-    ? "Elevation shade (m)"
+    ? "Elevation shade"
     : shadeElevation
-      ? `${series.label} (${series.unit}) with elevation shade`
-      : `${series.label} (${series.unit})`;
+      ? `${series.label} with elevation shade`
+      : series.label;
   svg.appendChild(title);
 
   if (shadeElevation) {
-    drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale);
+    drawElevationShade(svg, svgNS, points, plotHeight, top, xScale);
   }
 
   if (highlightRanges.length > 0) {
@@ -263,39 +239,20 @@ function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, 
     line.setAttribute("y2", String(y));
     line.setAttribute("stroke", "#e4dccf");
     svg.appendChild(line);
-
-    const value = series.invert
-      ? min + ((max - min) * i) / 2
-      : max - ((max - min) * i) / 2;
-    const label = document.createElementNS(svgNS, "text");
-    label.setAttribute("x", String(pad.left - 8));
-    label.setAttribute("y", String(y + 4));
-    label.setAttribute("text-anchor", "end");
-    label.setAttribute("fill", "#5d675c");
-    label.setAttribute("font-size", "11");
-    label.textContent = formatValue(value, series.key);
-    svg.appendChild(label);
   }
 
-  const path = document.createElementNS(svgNS, "path");
-  path.setAttribute("d", linePath(points, series.key, xScale, yScale));
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", series.color);
-  path.setAttribute("stroke-width", "3");
-  path.setAttribute("stroke-linejoin", "round");
-  path.setAttribute("stroke-linecap", "round");
-  svg.appendChild(path);
-
   const compareKey = COMPARE_KEYS[series.key];
-  if (compareKey && points.some((point) => point[compareKey] != null)) {
-    const comparePath = document.createElementNS(svgNS, "path");
-    comparePath.setAttribute("d", linePath(points, compareKey, xScale, yScale));
-    comparePath.setAttribute("fill", "none");
-    comparePath.setAttribute("stroke", COMPARE_COLOR);
-    comparePath.setAttribute("stroke-width", "2.5");
-    comparePath.setAttribute("stroke-linejoin", "round");
-    comparePath.setAttribute("stroke-linecap", "round");
-    svg.appendChild(comparePath);
+  const hasCompare = Boolean(compareKey && points.some((point) => point[compareKey] != null));
+  const primaryIsB = primaryLabel === "B";
+  const primaryColor = primaryIsB ? lighterColor(series.color) : series.color;
+  const compareColor = primaryIsB ? series.color : lighterColor(series.color);
+
+  if (hasCompare && !primaryIsB) {
+    drawSeriesPath(svg, svgNS, points, compareKey, xScale, yScale, compareColor, "2.5");
+  }
+  drawSeriesPath(svg, svgNS, points, series.key, xScale, yScale, primaryColor, primaryIsB ? "2.5" : "3");
+  if (hasCompare && primaryIsB) {
+    drawSeriesPath(svg, svgNS, points, compareKey, xScale, yScale, compareColor, "3");
   }
 
   drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale);
@@ -355,18 +312,8 @@ function drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale) {
   }
 }
 
-function drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale) {
+function drawElevationShade(svg, svgNS, points, plotHeight, top, xScale) {
   const elevationSeries = ELEVATION_SERIES;
-  const elevations = points.map((point) => point.elevation).filter((value) => value != null);
-  let min = Math.min(...elevations);
-  let max = Math.max(...elevations);
-  if (min === max) {
-    min -= 1;
-    max += 1;
-  }
-  const padRange = (max - min) * 0.08;
-  min -= padRange;
-  max += padRange;
   const yScale = valueScale(points, elevationSeries, top, plotHeight);
   const baseline = top + plotHeight;
   const gradientId = `elevation-shade-${crypto.randomUUID()}`;
@@ -397,19 +344,6 @@ function drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top,
   area.setAttribute("stroke-width", "1.25");
   area.setAttribute("stroke-opacity", "0.7");
   svg.appendChild(area);
-
-  for (let i = 0; i <= 2; i += 1) {
-    const y = top + (plotHeight * i) / 2;
-    const value = max - ((max - min) * i) / 2;
-    const label = document.createElementNS(svgNS, "text");
-    label.setAttribute("x", String(pad.left + plotWidth + 8));
-    label.setAttribute("y", String(y + 4));
-    label.setAttribute("text-anchor", "start");
-    label.setAttribute("fill", "#215c45");
-    label.setAttribute("font-size", "11");
-    label.textContent = `${value.toFixed(1)} m`;
-    svg.appendChild(label);
-  }
 }
 
 function areaPath(points, key, xScale, yScale, baseline) {
@@ -458,6 +392,7 @@ function toPoints(rows, compareRows, sync) {
         heartRateInterpolated: row.heart_rate_interpolated === true || row.heart_rate_interpolated === "true",
         compareHeartRate: match?.heartRate ?? null,
         elevation: numberOrNull(row.enhanced_altitude_m) ?? numberOrNull(row.altitude_m),
+        compareElevation: match?.elevation ?? null,
         pace: usefulPace(row.pace_min_per_km),
         comparePace: usefulPace(match?.pace),
         cadence: usefulCadence(row.cadence),
@@ -473,6 +408,7 @@ function toPoints(rows, compareRows, sync) {
       point.heartRate != null ||
       point.compareHeartRate != null ||
       point.elevation != null ||
+      point.compareElevation != null ||
       point.pace != null ||
       point.comparePace != null ||
       point.cadence != null ||
@@ -560,12 +496,27 @@ function nearestPoint(points, x, xScale) {
   return best;
 }
 
-function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel) {
+const COMPARE_LABELS = {
+  heartRate: "Heart rate",
+  pace: "Pace",
+  elevation: "Elevation",
+  cadence: "Cadence",
+};
+const COMPARE_UNITS = {
+  heartRate: "bpm",
+  pace: "/km",
+  elevation: "m",
+  cadence: "spm",
+};
+
+function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel, points = []) {
+  if (compareLabel || primaryLabel) {
+    return compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points);
+  }
   const rows = [
     `<strong>${escapeHtml(formatTime(point.timestamp))}</strong>`,
     `<span>Activity elapsed time: ${escapeHtml(formatElapsed(point.elapsed))}</span>`,
   ];
-  const primaryPrefix = primaryLabel ? `${escapeHtml(primaryLabel)} ` : "";
   for (const series of seriesList) {
     if (series.shadeOnly) {
       rows.push(`<span><i class="shade" style="background:${series.color}"></i>Elevation: ${point.elevation == null ? "n/a" : `${point.elevation.toFixed(1)} m`}</span>`);
@@ -573,35 +524,63 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries,
     }
     const value = point[series.key];
     rows.push(
-      `<span><i style="background:${series.color}"></i>${primaryPrefix}${series.label}: ${
+      `<span><i style="background:${series.color}"></i>${series.label}: ${
         value == null ? "n/a" : `${formatValue(value, series.key)} ${series.unit}`
       }</span>`,
     );
     if (series.key === "heartRate" && point.elevation != null) {
       rows.push(`<span><i class="shade" style="background:#215c45"></i>Elevation: ${point.elevation.toFixed(1)} m</span>`);
     }
-    const compareKey = COMPARE_KEYS[series.key];
-    if (compareKey && compareSeries.has(series.key)) {
-      const compareValue = point[compareKey];
-      rows.push(
-        `<span><i style="background:${COMPARE_COLOR}"></i>${escapeHtml(compareLabel ?? "Second file")} ${series.label.toLowerCase()}: ${
-          compareValue == null ? "n/a" : `${formatValue(compareValue, series.key)} ${series.unit}`
-        }</span>`,
-      );
-    }
   }
   if (point.latitude != null && point.longitude != null) {
-    const gpsLabel = primaryLabel ? `${escapeHtml(primaryLabel)} GPS` : "GPS";
-    rows.push(`<span>${gpsLabel} ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
-  }
-  if (point.compareLatitude != null && point.compareLongitude != null) {
-    const gpsLabel = compareLabel ? `${escapeHtml(compareLabel)} GPS` : "Second GPS";
-    rows.push(`<span>${gpsLabel} ${point.compareLatitude.toFixed(5)}, ${point.compareLongitude.toFixed(5)}</span>`);
-  }
-  if (point.gpsDistance != null) {
-    rows.push(`<span>GPS difference ${point.gpsDistance.toFixed(1)} m</span>`);
+    rows.push(`<span>GPS ${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}</span>`);
   }
   return rows.join("");
+}
+
+function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points) {
+  const rows = [
+    `<span class="chart-tooltip-row chart-tooltip-time"><span class="chart-tooltip-label">Time:</span><span class="chart-tooltip-value">${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</span></span>`,
+  ];
+  const keys = new Set(seriesList.map((series) => series.key));
+  const aIsPrimary = primaryLabel !== "B";
+  const aHeartRate = aIsPrimary ? point.heartRate : point.compareHeartRate;
+  const bHeartRate = aIsPrimary ? point.compareHeartRate : point.heartRate;
+  const aPace = aIsPrimary ? point.pace : point.comparePace;
+  const aElevation = aIsPrimary ? point.elevation : point.compareElevation;
+  const aCadence = aIsPrimary ? point.cadence : point.compareCadence;
+  const aHasElevation = points.some((item) => (aIsPrimary ? item.elevation : item.compareElevation) != null);
+  if (keys.has("heartRate")) rows.push(compareHeartRateRow(aHeartRate, bHeartRate));
+  if (keys.has("pace")) rows.push(comparePrimaryRow("pace", aPace));
+  if (aHasElevation || keys.has("elevation")) {
+    rows.push(comparePrimaryRow("elevation", aElevation));
+  }
+  if (keys.has("cadence")) rows.push(comparePrimaryRow("cadence", aCadence));
+  return rows.join("");
+}
+
+function compareHeartRateRow(aValue, bValue) {
+  const values = `${formatCompareTooltipNumber(aValue, "heartRate")}, ${formatCompareTooltipNumber(bValue, "heartRate")}`;
+  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span class="chart-tooltip-value">${withCompareUnit(values, [aValue, bValue], COMPARE_UNITS.heartRate)}</span></span>`;
+}
+
+function comparePrimaryRow(key, value) {
+  const text = formatCompareTooltipNumber(value, key);
+  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span class="chart-tooltip-value">${withCompareUnit(text, [value], COMPARE_UNITS[key], key === "pace")}</span></span>`;
+}
+
+function withCompareUnit(text, values, unit, tight = false) {
+  const present = values.filter((value) => value != null);
+  if (present.length === 0 || present.every((value) => Number(value) === 0)) return text;
+  return tight ? `${text}${unit}` : `${text} ${unit}`;
+}
+
+function formatCompareTooltipNumber(value, key) {
+  if (value == null) return "-";
+  if (key === "heartRate" || key === "elevation" || key === "cadence") {
+    return String(Math.round(value));
+  }
+  return formatValue(value, key);
 }
 
 function seriesValues(points, series) {
@@ -614,19 +593,6 @@ function seriesValues(points, series) {
     values.push(...points.map((point) => point.elevation).filter((value) => value != null));
   }
   return values;
-}
-
-function syncSummary(sync) {
-  const shift = sync.offsetMs === 0
-    ? "Time sync: files already aligned by timestamp"
-    : `Time sync: shifted second file by ${formatOffset(sync.offsetMs)} using ${sync.method === "gps" ? "GPS" : "start time"}`;
-  return `${shift}. ${sync.gps.message}`;
-}
-
-function formatOffset(offsetMs) {
-  const seconds = Math.round(offsetMs / 1000);
-  const sign = seconds > 0 ? "+" : "";
-  return `${sign}${seconds} s`;
 }
 
 function gpsDistanceOrNull(lat1, lon1, lat2, lon2) {
@@ -643,6 +609,25 @@ function gpsDistanceOrNull(lat1, lon1, lat2, lon2) {
 function usefulCadence(value) {
   const cadence = numberOrNull(value);
   return cadence != null && cadence > 0 ? cadence : null;
+}
+
+function drawSeriesPath(svg, svgNS, points, key, xScale, yScale, color, width) {
+  const path = document.createElementNS(svgNS, "path");
+  path.setAttribute("d", linePath(points, key, xScale, yScale));
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", color);
+  path.setAttribute("stroke-width", width);
+  path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute("stroke-linecap", "round");
+  svg.appendChild(path);
+}
+
+function lighterColor(hex) {
+  const value = hex.replace("#", "");
+  const mix = (channel) => Math.round(Number.parseInt(channel, 16) * 0.55 + 255 * 0.45);
+  return `#${[value.slice(0, 2), value.slice(2, 4), value.slice(4, 6)]
+    .map((channel) => mix(channel).toString(16).padStart(2, "0"))
+    .join("")}`;
 }
 
 function formatValue(value, key) {
