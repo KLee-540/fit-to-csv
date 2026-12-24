@@ -409,10 +409,11 @@ function renderCompare(compare) {
 }
 
 function renderSuggestion(compare, suggestion) {
+  const kindClass = suggestion.kind === "heart_rate_difference" ? "is-hr-diff" : "is-cadence-lock";
   const row = document.createElement("label");
   row.className = suggestion.canReplace
-    ? `lock-row${compare.selected.has(suggestion.id) ? " is-selected" : ""}`
-    : "lock-row is-blocked";
+    ? `lock-row ${kindClass}${compare.selected.has(suggestion.id) ? " is-selected" : ""}`
+    : `lock-row ${kindClass} is-blocked`;
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
@@ -422,16 +423,54 @@ function renderSuggestion(compare, suggestion) {
     toggleSection(compare, suggestion.id, checkbox.checked);
   });
 
-  const detail = suggestion.canReplace
-    ? suggestion.kind === "heart_rate_difference"
-      ? `${formatDuration(suggestion.duration_s)} · HR ${formatBpm(suggestion.lockedMedianHr)} vs HR ${formatBpm(suggestion.donorMedianHr)} · difference ${formatBpm(suggestion.deltaBpm)}`
-      : `${formatDuration(suggestion.duration_s)} · locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} · HR ${formatBpm(suggestion.donorMedianHr)}`
-    : `${formatDuration(suggestion.duration_s)} · ${suggestion.reason}`;
   const line = document.createElement("span");
   line.className = "lock-row-line";
-  line.textContent = `${formatDisplayTimestamp(suggestion.start)} → ${formatDisplayTimestamp(suggestion.end)} · ${detail}`;
+
+  const kind = document.createElement("span");
+  kind.className = "lock-row-kind";
+  kind.textContent = suggestion.kind === "heart_rate_difference" ? "Heart-rate difference" : "Cadence lock";
+
+  const time = document.createElement("span");
+  time.className = "lock-row-time";
+  time.textContent = `${formatDisplayTimestamp(suggestion.start)} → ${formatDisplayTimestamp(suggestion.end)}`;
+
+  const duration = document.createElement("span");
+  duration.className = "lock-row-duration";
+  duration.textContent = formatDuration(suggestion.duration_s);
+
+  const metrics = document.createElement("span");
+  metrics.className = "lock-row-metrics";
+  if (!suggestion.canReplace) {
+    metrics.textContent = suggestion.reason;
+  } else if (suggestion.kind === "heart_rate_difference") {
+    metrics.append(
+      "HR ",
+      boldValue(formatBpm(suggestion.lockedMedianHr)),
+      " vs HR ",
+      boldValue(formatBpm(suggestion.donorMedianHr)),
+      " · difference ",
+      boldValue(formatBpm(suggestion.deltaBpm)),
+    );
+  } else {
+    metrics.append(
+      "locked HR ",
+      boldValue(formatBpm(suggestion.lockedMedianHr)),
+      " vs cadence ",
+      boldValue(formatNumber(suggestion.lockedMedianCadence)),
+      " · HR ",
+      boldValue(formatBpm(suggestion.donorMedianHr)),
+    );
+  }
+
+  line.append(kind, time, duration, metrics);
   row.append(checkbox, line);
   return row;
+}
+
+function boldValue(text) {
+  const value = document.createElement("strong");
+  value.textContent = text;
+  return value;
 }
 
 function toggleSection(compare, id, selected = !compare.selected.has(id)) {
