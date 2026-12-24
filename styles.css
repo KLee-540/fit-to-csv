@@ -398,6 +398,11 @@ select {
 
 .chart-tooltip-label {
   text-align: right;
+  font-weight: 400;
+}
+
+.chart-tooltip.is-compare .chart-tooltip-value {
+  font-weight: 700;
 }
 
 .chart-tooltip-time {

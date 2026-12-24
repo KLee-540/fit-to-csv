@@ -23558,7 +23558,7 @@
   };
   var COMPARE_UNITS = {
     heartRate: "bpm",
-    pace: "min/km",
+    pace: "/km",
     elevation: "m",
     cadence: "spm"
   };
@@ -23590,7 +23590,7 @@
   }
   function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points) {
     const rows = [
-      `<span class="chart-tooltip-row chart-tooltip-time"><span class="chart-tooltip-label">Time:</span><span>${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</span></span>`
+      `<span class="chart-tooltip-row chart-tooltip-time"><span class="chart-tooltip-label">Time:</span><span class="chart-tooltip-value">${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</span></span>`
     ];
     const keys = new Set(seriesList.map((series) => series.key));
     const aIsPrimary = primaryLabel !== "B";
@@ -23610,16 +23610,16 @@
   }
   function compareHeartRateRow(aValue, bValue) {
     const values = `${formatCompareTooltipNumber(aValue, "heartRate")}, ${formatCompareTooltipNumber(bValue, "heartRate")}`;
-    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span>${withCompareUnit(values, [aValue, bValue], COMPARE_UNITS.heartRate)}</span></span>`;
+    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span class="chart-tooltip-value">${withCompareUnit(values, [aValue, bValue], COMPARE_UNITS.heartRate)}</span></span>`;
   }
   function comparePrimaryRow(key, value) {
     const text = formatCompareTooltipNumber(value, key);
-    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span>${withCompareUnit(text, [value], COMPARE_UNITS[key])}</span></span>`;
+    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span class="chart-tooltip-value">${withCompareUnit(text, [value], COMPARE_UNITS[key], key === "pace")}</span></span>`;
   }
-  function withCompareUnit(text, values, unit) {
+  function withCompareUnit(text, values, unit, tight = false) {
     const present = values.filter((value) => value != null);
     if (present.length === 0 || present.every((value) => Number(value) === 0)) return text;
-    return `${text} ${unit}`;
+    return tight ? `${text}${unit}` : `${text} ${unit}`;
   }
   function formatCompareTooltipNumber(value, key) {
     if (value == null) return "-";
