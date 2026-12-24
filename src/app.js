@@ -465,8 +465,8 @@ function renderSuggestion(compare, suggestion) {
   } else if (suggestion.kind === "heart_rate_difference") {
     metrics.append(
       "HR ",
-      boldValue(formatBpm(suggestion.lockedMedianHr)),
-      " vs HR ",
+      boldValue(formatNumber(suggestion.lockedMedianHr)),
+      " vs ",
       boldValue(formatBpm(suggestion.donorMedianHr)),
       " · difference ",
       boldValue(formatBpm(suggestion.deltaBpm)),
@@ -474,10 +474,10 @@ function renderSuggestion(compare, suggestion) {
   } else {
     metrics.append(
       "locked HR ",
-      boldValue(formatBpm(suggestion.lockedMedianHr)),
+      boldValue(formatNumber(suggestion.lockedMedianHr)),
       " vs cadence ",
       boldValue(formatNumber(suggestion.lockedMedianCadence)),
-      " · HR ",
+      " · ",
       boldValue(formatBpm(suggestion.donorMedianHr)),
     );
   }
