@@ -24468,12 +24468,12 @@
       );
     } else {
       metrics.append(
-        "locked HR ",
+        "HR ",
         boldValue(formatNumber(suggestion.lockedMedianHr)),
-        " vs cadence ",
-        boldValue(formatNumber(suggestion.lockedMedianCadence)),
-        " \xB7 ",
-        boldValue(formatBpm(suggestion.donorMedianHr))
+        " vs ",
+        boldValue(formatBpm(suggestion.donorMedianHr)),
+        " \xB7 cadence ",
+        boldValue(formatNumber(suggestion.lockedMedianCadence))
       );
     }
     line.append(kind, time, duration, metrics);

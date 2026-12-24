@@ -473,12 +473,12 @@ function renderSuggestion(compare, suggestion) {
     );
   } else {
     metrics.append(
-      "locked HR ",
+      "HR ",
       boldValue(formatNumber(suggestion.lockedMedianHr)),
-      " vs cadence ",
-      boldValue(formatNumber(suggestion.lockedMedianCadence)),
-      " · ",
+      " vs ",
       boldValue(formatBpm(suggestion.donorMedianHr)),
+      " · cadence ",
+      boldValue(formatNumber(suggestion.lockedMedianCadence)),
     );
   }
 
