@@ -24429,9 +24429,6 @@
       note.textContent = `Applied ${compare.corrected.replaced} heart-rate samples from ${compare.source.name}. Unselected sections keep the original values.`;
       card.appendChild(note);
     }
-    if (compare.corrected) {
-      card.appendChild(renderCorrectedPreview(compare));
-    }
     return card;
   }
   function renderSuggestion(compare, suggestion) {
@@ -24585,25 +24582,6 @@
       downloadText(`${baseName(item.name)}_${suffix}.csv`, toCsv(table.rows, table.columns));
     });
     return button;
-  }
-  function renderCorrectedPreview(compare) {
-    const correctedRows = compare.corrected.rows.filter((row) => row.heart_rate_corrected);
-    const previewRows = (correctedRows.length > 0 ? correctedRows : compare.corrected.rows).slice(0, 12);
-    return renderTable(
-      {
-        rows: previewRows,
-        columns: [
-          "timestamp",
-          "heart_rate_bpm",
-          "heart_rate_original_bpm",
-          "heart_rate_corrected",
-          "cadence"
-        ],
-        totalRows: compare.corrected.rows.length,
-        previewLabel: correctedRows.length > 0 ? `Previewing ${previewRows.length} of ${correctedRows.length} corrected rows. The CSV download includes every record.` : void 0
-      },
-      "records"
-    );
   }
   function renderTable(table, tab) {
     const wrap = document.createElement("div");
