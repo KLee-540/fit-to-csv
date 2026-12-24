@@ -379,7 +379,7 @@ function drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top,
     label.setAttribute("text-anchor", "start");
     label.setAttribute("fill", "#215c45");
     label.setAttribute("font-size", "11");
-    label.textContent = `${value.toFixed(1)} m`;
+    label.textContent = value.toFixed(1);
     svg.appendChild(label);
   }
 }
