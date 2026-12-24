@@ -253,15 +253,17 @@ function renderCompare(compare) {
     <div class="card-head">
       <div>
         <h2>Cadence lock review</h2>
-        <p class="meta"></p>
       </div>
     </div>
   `;
-  card.querySelector(".meta").textContent = describeCompare(compare);
 
-  const fileKey = document.createElement("p");
+  const fileKey = document.createElement("div");
   fileKey.className = "file-key";
-  fileKey.textContent = `A: ${compare.first.name} · B: ${compare.second.name}`;
+  const fileA = document.createElement("p");
+  fileA.textContent = `A: ${compare.first.name}`;
+  const fileB = document.createElement("p");
+  fileB.textContent = `B: ${compare.second.name}`;
+  fileKey.append(fileA, fileB);
   card.appendChild(fileKey);
 
   const chooser = document.createElement("div");
@@ -271,7 +273,9 @@ function renderCompare(compare) {
       File to correct
       <select id="target-file"></select>
     </label>
+    <p class="compare-summary"></p>
   `;
+  chooser.querySelector(".compare-summary").textContent = describeCompare(compare);
   const select = chooser.querySelector("select");
   for (const file of [compare.first, compare.second]) {
     const option = document.createElement("option");
