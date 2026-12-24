@@ -24,7 +24,7 @@ body {
 }
 
 .page {
-  width: min(1080px, calc(100% - 32px));
+  width: min(1200px, calc(100% - 32px));
   margin: 0 auto;
   padding: 48px 0 80px;
 }
@@ -92,22 +92,34 @@ h1 {
 
 .rule-controls {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px 16px;
-  margin-bottom: 16px;
+  gap: 12px;
+  margin-top: 16px;
 }
 
 .rule-controls[hidden] {
   display: none;
 }
 
-.rule-controls label {
+.rule-row {
   display: flex;
   flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.rule-row-lock {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 12px 20px;
+}
+
+.rule-controls label {
+  display: flex;
+  flex-wrap: nowrap;
   gap: 8px;
   align-items: center;
   color: var(--muted);
   font-size: 14px;
+  white-space: nowrap;
 }
 
 .rule-controls input {
@@ -472,6 +484,10 @@ th {
 @media (max-width: 720px) {
   .page {
     padding-top: 28px;
+  }
+
+  .rule-row-lock {
+    flex-wrap: wrap;
   }
 
   .toolbar {
