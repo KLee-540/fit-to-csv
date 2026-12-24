@@ -23858,7 +23858,7 @@
   var browseBtn = document.querySelector("#browse-btn");
   var results = document.querySelector("#results");
   var statusEl = document.querySelector("#status");
-  var timeZoneSelect = document.querySelector("#timezone");
+  var toolbar = document.querySelector(".toolbar");
   var clearBtn = document.querySelector("#clear-btn");
   var modeButtons = [...document.querySelectorAll("[data-mode]")];
   var dropTitle = document.querySelector("#drop-title");
@@ -23884,20 +23884,6 @@
   clearBtn.addEventListener("click", () => {
     state.items = [];
     state.compare = null;
-    render();
-  });
-  timeZoneSelect.addEventListener("change", async () => {
-    if (state.items.length === 0 && !state.compare) return;
-    setStatus("Updating timestamps\u2026");
-    for (const item of state.items) {
-      if (!item.buffer) continue;
-      item.result = await convertFit(item.buffer, { timeZone: timeZoneSelect.value });
-      item.error = "";
-    }
-    if (state.compare?.target?.buffer) {
-      await rebuildCompare();
-    }
-    setStatus("");
     render();
   });
   for (const button of modeButtons) {
@@ -23963,7 +23949,7 @@
         tab: "records"
       };
       try {
-        item.result = await convertFit(item.buffer, { timeZone: timeZoneSelect.value });
+        item.result = await convertFit(item.buffer, { timeZone: "local" });
       } catch (error) {
         item.error = friendlyError(error);
       }
@@ -23985,7 +23971,7 @@
           const buffer = await file.arrayBuffer();
           const [activity, result] = await Promise.all([
             parseFitActivity(buffer.slice(0)),
-            convertFit(buffer.slice(0), { timeZone: timeZoneSelect.value })
+            convertFit(buffer.slice(0), { timeZone: "local" })
           ]);
           return {
             name: file.name,
@@ -24049,6 +24035,7 @@
   function render() {
     const hasResults = state.mode === "fix" ? Boolean(state.compare) : state.items.length > 0;
     clearBtn.hidden = !hasResults;
+    toolbar.hidden = !hasResults;
     results.replaceChildren();
     for (const button of modeButtons) {
       button.classList.toggle("is-active", button.dataset.mode === state.mode);
@@ -24224,14 +24211,11 @@
     checkbox.addEventListener("change", () => {
       toggleSection(compare, suggestion.id, checkbox.checked);
     });
-    const body = document.createElement("div");
-    const title = document.createElement("strong");
-    title.textContent = `${formatDisplayTimestamp(suggestion.start)} \u2192 ${formatDisplayTimestamp(suggestion.end)}`;
-    const detail = document.createElement("p");
-    detail.className = "meta";
-    detail.textContent = suggestion.canReplace ? suggestion.kind === "heart_rate_difference" ? `${formatDuration(suggestion.duration_s)} \xB7 HR ${formatBpm(suggestion.lockedMedianHr)} vs ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)} \xB7 difference ${formatBpm(suggestion.deltaBpm)}` : `${formatDuration(suggestion.duration_s)} \xB7 locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} \xB7 ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}` : `${formatDuration(suggestion.duration_s)} \xB7 ${suggestion.reason}`;
-    body.append(title, detail);
-    row.append(checkbox, body);
+    const detail = suggestion.canReplace ? suggestion.kind === "heart_rate_difference" ? `${formatDuration(suggestion.duration_s)} \xB7 HR ${formatBpm(suggestion.lockedMedianHr)} vs ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)} \xB7 difference ${formatBpm(suggestion.deltaBpm)}` : `${formatDuration(suggestion.duration_s)} \xB7 locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} \xB7 ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}` : `${formatDuration(suggestion.duration_s)} \xB7 ${suggestion.reason}`;
+    const line = document.createElement("span");
+    line.className = "lock-row-line";
+    line.textContent = `${formatDisplayTimestamp(suggestion.start)} \u2192 ${formatDisplayTimestamp(suggestion.end)} \xB7 ${detail}`;
+    row.append(checkbox, line);
     return row;
   }
   function toggleSection(compare, id, selected = !compare.selected.has(id)) {

@@ -15,7 +15,7 @@ const fileInput = document.querySelector("#file-input");
 const browseBtn = document.querySelector("#browse-btn");
 const results = document.querySelector("#results");
 const statusEl = document.querySelector("#status");
-const timeZoneSelect = document.querySelector("#timezone");
+const toolbar = document.querySelector(".toolbar");
 const clearBtn = document.querySelector("#clear-btn");
 const modeButtons = [...document.querySelectorAll("[data-mode]")];
 const dropTitle = document.querySelector("#drop-title");
@@ -45,21 +45,6 @@ clearBtn.addEventListener("click", () => {
   state.compare = null;
   render();
 });
-timeZoneSelect.addEventListener("change", async () => {
-  if (state.items.length === 0 && !state.compare) return;
-  setStatus("Updating timestamps…");
-  for (const item of state.items) {
-    if (!item.buffer) continue;
-    item.result = await convertFit(item.buffer, { timeZone: timeZoneSelect.value });
-    item.error = "";
-  }
-  if (state.compare?.target?.buffer) {
-    await rebuildCompare();
-  }
-  setStatus("");
-  render();
-});
-
 for (const button of modeButtons) {
   button.addEventListener("click", () => {
     state.mode = button.dataset.mode;
@@ -130,7 +115,7 @@ async function handleFiles(fileList) {
       tab: "records",
     };
     try {
-      item.result = await convertFit(item.buffer, { timeZone: timeZoneSelect.value });
+      item.result = await convertFit(item.buffer, { timeZone: "local" });
     } catch (error) {
       item.error = friendlyError(error);
     }
@@ -155,7 +140,7 @@ async function handleCompareFiles(files) {
         const buffer = await file.arrayBuffer();
         const [activity, result] = await Promise.all([
           parseFitActivity(buffer.slice(0)),
-          convertFit(buffer.slice(0), { timeZone: timeZoneSelect.value }),
+          convertFit(buffer.slice(0), { timeZone: "local" }),
         ]);
         return {
           name: file.name,
@@ -229,6 +214,7 @@ function pickDefaultTarget(first, second) {
 function render() {
   const hasResults = state.mode === "fix" ? Boolean(state.compare) : state.items.length > 0;
   clearBtn.hidden = !hasResults;
+  toolbar.hidden = !hasResults;
   results.replaceChildren();
 
   for (const button of modeButtons) {
@@ -428,18 +414,15 @@ function renderSuggestion(compare, suggestion) {
     toggleSection(compare, suggestion.id, checkbox.checked);
   });
 
-  const body = document.createElement("div");
-  const title = document.createElement("strong");
-  title.textContent = `${formatDisplayTimestamp(suggestion.start)} → ${formatDisplayTimestamp(suggestion.end)}`;
-  const detail = document.createElement("p");
-  detail.className = "meta";
-  detail.textContent = suggestion.canReplace
+  const detail = suggestion.canReplace
     ? suggestion.kind === "heart_rate_difference"
       ? `${formatDuration(suggestion.duration_s)} · HR ${formatBpm(suggestion.lockedMedianHr)} vs ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)} · difference ${formatBpm(suggestion.deltaBpm)}`
       : `${formatDuration(suggestion.duration_s)} · locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} · ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}`
     : `${formatDuration(suggestion.duration_s)} · ${suggestion.reason}`;
-  body.append(title, detail);
-  row.append(checkbox, body);
+  const line = document.createElement("span");
+  line.className = "lock-row-line";
+  line.textContent = `${formatDisplayTimestamp(suggestion.start)} → ${formatDisplayTimestamp(suggestion.end)} · ${detail}`;
+  row.append(checkbox, line);
   return row;
 }
 

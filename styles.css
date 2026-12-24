@@ -167,10 +167,14 @@ h1 {
 
 .toolbar {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 16px;
   align-items: center;
   margin-top: 16px;
+}
+
+.toolbar[hidden] {
+  display: none;
 }
 
 .toolbar label {
@@ -469,12 +473,16 @@ th {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 12px;
-  align-items: start;
+  align-items: center;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: #faf7f0;
   cursor: pointer;
+}
+
+.lock-row-line {
+  white-space: nowrap;
 }
 
 .lock-row.is-selected {
@@ -486,11 +494,11 @@ th {
   opacity: 0.75;
 }
 
-.lock-row p {
-  margin: 4px 0 0;
-}
-
 @media (max-width: 720px) {
+  .lock-row-line {
+    white-space: normal;
+  }
+
   .page {
     padding-top: 28px;
   }
