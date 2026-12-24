@@ -1,28 +1,46 @@
 import { convertFit, baseName, formatDisplayTimestamp } from "./convert.js";
-import { downloadText, toCsv } from "./csv.js";
+import { downloadBytes, downloadText, toCsv } from "./csv.js";
 import { parseFitActivity } from "./parse-activity.js";
-import { applyHeartRateFixes, compareCadenceLock, shouldReportCadenceLock } from "./cadence-lock.js";
+import {
+  applyHeartRateFixes,
+  compareCadenceLock,
+  DEFAULT_DETECTION_RULES,
+  shouldReportCadenceLock,
+} from "./cadence-lock.js";
 import { renderActivityChart } from "./chart.js";
 import { syncActivityRows } from "./sync-activities.js";
+import { writeCorrectedFit } from "./write-corrected-fit.js";
 
 const dropzone = document.querySelector("#dropzone");
 const fileInput = document.querySelector("#file-input");
 const browseBtn = document.querySelector("#browse-btn");
 const results = document.querySelector("#results");
 const statusEl = document.querySelector("#status");
-const timeZoneSelect = document.querySelector("#timezone");
+const toolbar = document.querySelector(".toolbar");
 const clearBtn = document.querySelector("#clear-btn");
 const modeButtons = [...document.querySelectorAll("[data-mode]")];
 const dropTitle = document.querySelector("#drop-title");
 const dropCopy = document.querySelector("#drop-copy");
+const ruleControls = document.querySelector("#rule-controls");
+const ruleInputs = {
+  hrDifferenceThresholdBpm: document.querySelector("#rule-hr-diff-bpm"),
+  hrDifferenceDurationSeconds: document.querySelector("#rule-hr-diff-seconds"),
+  cadenceLockMinDurationSeconds: document.querySelector("#rule-lock-seconds"),
+  cadenceLockThresholdBpm: document.querySelector("#rule-lock-bpm"),
+};
 
 const state = {
   mode: "convert",
   items: [],
   compare: null,
+  rules: { ...DEFAULT_DETECTION_RULES },
 };
 
-browseBtn.addEventListener("click", () => fileInput.click());
+browseBtn.addEventListener("click", (event) => {
+  event.stopPropagation();
+  fileInput.click();
+});
+dropzone.addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", () => {
   handleFiles(fileInput.files);
   fileInput.value = "";
@@ -32,25 +50,29 @@ clearBtn.addEventListener("click", () => {
   state.compare = null;
   render();
 });
-timeZoneSelect.addEventListener("change", async () => {
-  if (state.items.length === 0 && !state.compare) return;
-  setStatus("Updating timestamps…");
-  for (const item of state.items) {
-    if (!item.buffer) continue;
-    item.result = await convertFit(item.buffer, { timeZone: timeZoneSelect.value });
-    item.error = "";
-  }
-  if (state.compare?.target?.buffer) {
-    await rebuildCompare();
-  }
-  setStatus("");
-  render();
-});
-
 for (const button of modeButtons) {
   button.addEventListener("click", () => {
     state.mode = button.dataset.mode;
     updateModeCopy();
+    render();
+  });
+}
+
+for (const [key, input] of Object.entries(ruleInputs)) {
+  input.addEventListener("change", async () => {
+    const next = Number(input.value);
+    if (!Number.isFinite(next) || next < 0) {
+      input.value = String(state.rules[key]);
+      return;
+    }
+    state.rules[key] = next;
+    input.value = String(next);
+    if (!state.compare) return;
+    state.compare.selected = new Set();
+    state.compare.selectionReady = false;
+    setStatus("Updating sections…");
+    await rebuildCompare();
+    setStatus("");
     render();
   });
 }
@@ -98,7 +120,7 @@ async function handleFiles(fileList) {
       tab: "records",
     };
     try {
-      item.result = await convertFit(item.buffer, { timeZone: timeZoneSelect.value });
+      item.result = await convertFit(item.buffer, { timeZone: "local" });
     } catch (error) {
       item.error = friendlyError(error);
     }
@@ -123,7 +145,7 @@ async function handleCompareFiles(files) {
         const buffer = await file.arrayBuffer();
         const [activity, result] = await Promise.all([
           parseFitActivity(buffer.slice(0)),
-          convertFit(buffer.slice(0), { timeZone: timeZoneSelect.value }),
+          convertFit(buffer.slice(0), { timeZone: "local" }),
         ]);
         return {
           name: file.name,
@@ -138,8 +160,8 @@ async function handleCompareFiles(files) {
     const target = pickDefaultTarget(first, second);
     const source = target === first ? second : first;
     state.compare = {
-      first,
-      second,
+      first: target,
+      second: source,
       targetName: target.name,
       selected: new Set(),
       selectionReady: false,
@@ -160,12 +182,13 @@ async function rebuildCompare() {
   const compare = state.compare;
   if (!compare) return;
 
-  const target = compare.targetName === compare.first.name ? compare.first : compare.second;
-  const source = target === compare.first ? compare.second : compare.first;
+  assignCorrectedFileAsA(compare);
+  const target = compare.first;
+  const source = compare.second;
   target.activity.name = target.name;
   source.activity.name = source.name;
 
-  const analysis = compareCadenceLock(target.activity, source.activity);
+  const analysis = compareCadenceLock(target.activity, source.activity, state.rules);
   const replaceableIds = analysis.suggestions
     .filter((suggestion) => suggestion.canReplace && suggestion.lockedFile === "target")
     .map((suggestion) => suggestion.id);
@@ -180,14 +203,23 @@ async function rebuildCompare() {
   compare.corrected = null;
 }
 
+function assignCorrectedFileAsA(compare) {
+  if (compare.targetName === compare.first.name) return;
+  const previousFirst = compare.first;
+  compare.first = compare.second;
+  compare.second = previousFirst;
+}
+
 function pickDefaultTarget(first, second) {
   const firstLocks = compareCadenceLock(
     { ...first.activity, name: first.name },
     { ...second.activity, name: second.name },
+    state.rules,
   ).targetSections.length;
   const secondLocks = compareCadenceLock(
     { ...second.activity, name: second.name },
     { ...first.activity, name: first.name },
+    state.rules,
   ).targetSections.length;
   return secondLocks > firstLocks ? second : first;
 }
@@ -195,11 +227,14 @@ function pickDefaultTarget(first, second) {
 function render() {
   const hasResults = state.mode === "fix" ? Boolean(state.compare) : state.items.length > 0;
   clearBtn.hidden = !hasResults;
+  toolbar.hidden = !hasResults;
   results.replaceChildren();
 
   for (const button of modeButtons) {
     button.classList.toggle("is-active", button.dataset.mode === state.mode);
   }
+  ruleControls.hidden = state.mode !== "fix";
+  syncRuleInputs();
 
   if (state.mode === "fix") {
     if (state.compare) results.appendChild(renderCompare(state.compare));
@@ -223,15 +258,17 @@ function renderCompare(compare) {
     <div class="card-head">
       <div>
         <h2>Cadence lock review</h2>
-        <p class="meta"></p>
       </div>
     </div>
   `;
-  card.querySelector(".meta").textContent = describeCompare(compare);
 
-  const fileKey = document.createElement("p");
+  const fileKey = document.createElement("div");
   fileKey.className = "file-key";
-  fileKey.textContent = `A: ${compare.first.name} · B: ${compare.second.name}`;
+  const fileA = document.createElement("p");
+  fileA.textContent = `A: ${compare.first.name}`;
+  const fileB = document.createElement("p");
+  fileB.textContent = `B: ${compare.second.name}`;
+  fileKey.append(fileA, fileB);
   card.appendChild(fileKey);
 
   const chooser = document.createElement("div");
@@ -241,7 +278,9 @@ function renderCompare(compare) {
       File to correct
       <select id="target-file"></select>
     </label>
+    <p class="compare-summary"></p>
   `;
+  chooser.querySelector(".compare-summary").textContent = describeCompare(compare);
   const select = chooser.querySelector("select");
   for (const file of [compare.first, compare.second]) {
     const option = document.createElement("option");
@@ -267,7 +306,7 @@ function renderCompare(compare) {
   }
   const sync = compare.sync;
   const targetSuggestions = analysis.suggestions.filter(
-    (item) => item.lockedFile === "target" && shouldReportCadenceLock(item),
+    (item) => item.lockedFile === "target" && shouldReportCadenceLock(item, state.rules),
   );
   card.appendChild(renderActivityChart(chartRows, {
     formatTime: formatDisplayTimestamp,
@@ -298,7 +337,7 @@ function renderCompare(compare) {
   if (targetSuggestions.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = `No sections in ${compare.target.name} differ from ${compare.source.name} by more than 5 bpm for more than 10 seconds.`;
+    empty.textContent = `No sections in ${compare.target.name} match the current detection rules for ${compare.source.name}.`;
     card.appendChild(empty);
     return card;
   }
@@ -362,6 +401,21 @@ function renderCompare(compare) {
     );
   });
   actions.appendChild(downloadBtn);
+
+  const downloadFitBtn = document.createElement("button");
+  downloadFitBtn.type = "button";
+  downloadFitBtn.className = "btn";
+  downloadFitBtn.textContent = "Download corrected FIT";
+  downloadFitBtn.disabled = !compare.corrected;
+  downloadFitBtn.addEventListener("click", () => {
+    try {
+      const bytes = writeCorrectedFit(compare.target.buffer, compare.corrected.appliedRecords);
+      downloadBytes(`${baseName(compare.target.name)}_hr_corrected.fit`, bytes);
+    } catch (error) {
+      setStatus(friendlyError(error));
+    }
+  });
+  actions.appendChild(downloadFitBtn);
   card.appendChild(actions);
 
   if (compare.applied) {
@@ -371,18 +425,15 @@ function renderCompare(compare) {
     card.appendChild(note);
   }
 
-  if (compare.corrected) {
-    card.appendChild(renderCorrectedPreview(compare));
-  }
-
   return card;
 }
 
 function renderSuggestion(compare, suggestion) {
+  const kindClass = suggestion.kind === "heart_rate_difference" ? "is-hr-diff" : "is-cadence-lock";
   const row = document.createElement("label");
   row.className = suggestion.canReplace
-    ? `lock-row${compare.selected.has(suggestion.id) ? " is-selected" : ""}`
-    : "lock-row is-blocked";
+    ? `lock-row ${kindClass}${compare.selected.has(suggestion.id) ? " is-selected" : ""}`
+    : `lock-row ${kindClass} is-blocked`;
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
@@ -392,19 +443,54 @@ function renderSuggestion(compare, suggestion) {
     toggleSection(compare, suggestion.id, checkbox.checked);
   });
 
-  const body = document.createElement("div");
-  const title = document.createElement("strong");
-  title.textContent = `${formatDisplayTimestamp(suggestion.start)} → ${formatDisplayTimestamp(suggestion.end)}`;
-  const detail = document.createElement("p");
-  detail.className = "meta";
-  detail.textContent = suggestion.canReplace
-    ? suggestion.kind === "heart_rate_difference"
-      ? `${formatDuration(suggestion.duration_s)} · HR ${formatBpm(suggestion.lockedMedianHr)} vs ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)} · difference ${formatBpm(suggestion.deltaBpm)}`
-      : `${formatDuration(suggestion.duration_s)} · locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} · ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}`
-    : `${formatDuration(suggestion.duration_s)} · ${suggestion.reason}`;
-  body.append(title, detail);
-  row.append(checkbox, body);
+  const line = document.createElement("span");
+  line.className = "lock-row-line";
+
+  const kind = document.createElement("span");
+  kind.className = "lock-row-kind";
+  kind.textContent = suggestion.kind === "heart_rate_difference" ? "Heart-rate difference" : "Cadence lock";
+
+  const time = document.createElement("span");
+  time.className = "lock-row-time";
+  time.textContent = `${formatDisplayTimestamp(suggestion.start)} → ${formatDisplayTimestamp(suggestion.end)}`;
+
+  const duration = document.createElement("span");
+  duration.className = "lock-row-duration";
+  duration.textContent = formatDuration(suggestion.duration_s);
+
+  const metrics = document.createElement("span");
+  metrics.className = "lock-row-metrics";
+  if (!suggestion.canReplace) {
+    metrics.textContent = suggestion.reason;
+  } else if (suggestion.kind === "heart_rate_difference") {
+    metrics.append(
+      "HR ",
+      boldValue(formatBpm(suggestion.lockedMedianHr)),
+      " vs HR ",
+      boldValue(formatBpm(suggestion.donorMedianHr)),
+      " · difference ",
+      boldValue(formatBpm(suggestion.deltaBpm)),
+    );
+  } else {
+    metrics.append(
+      "locked HR ",
+      boldValue(formatBpm(suggestion.lockedMedianHr)),
+      " vs cadence ",
+      boldValue(formatNumber(suggestion.lockedMedianCadence)),
+      " · HR ",
+      boldValue(formatBpm(suggestion.donorMedianHr)),
+    );
+  }
+
+  line.append(kind, time, duration, metrics);
+  row.append(checkbox, line);
   return row;
+}
+
+function boldValue(text) {
+  const value = document.createElement("strong");
+  value.textContent = text;
+  return value;
 }
 
 function toggleSection(compare, id, selected = !compare.selected.has(id)) {
@@ -442,6 +528,7 @@ function applySelectedFixes(compare) {
     rows,
     columns,
     replaced: appliedRecords.filter((record) => record.heartRateCorrected).length,
+    appliedRecords,
   };
   compare.applied = true;
 }
@@ -513,29 +600,6 @@ function downloadButton(label, item, kind) {
     downloadText(`${baseName(item.name)}_${suffix}.csv`, toCsv(table.rows, table.columns));
   });
   return button;
-}
-
-function renderCorrectedPreview(compare) {
-  const correctedRows = compare.corrected.rows.filter((row) => row.heart_rate_corrected);
-  const previewRows = (correctedRows.length > 0 ? correctedRows : compare.corrected.rows).slice(0, 12);
-  return renderTable(
-    {
-      rows: previewRows,
-      columns: [
-        "timestamp",
-        "heart_rate_bpm",
-        "heart_rate_original_bpm",
-        "heart_rate_corrected",
-        "cadence",
-      ],
-      totalRows: compare.corrected.rows.length,
-      previewLabel:
-        correctedRows.length > 0
-          ? `Previewing ${previewRows.length} of ${correctedRows.length} corrected rows. The CSV download includes every record.`
-          : undefined,
-    },
-    "records",
-  );
 }
 
 function renderTable(table, tab) {
@@ -636,17 +700,26 @@ function uniqueColumns(columns) {
   return [...new Set(columns)];
 }
 
+function syncRuleInputs() {
+  for (const [key, input] of Object.entries(ruleInputs)) {
+    input.value = String(state.rules[key]);
+  }
+}
+
 function updateModeCopy() {
+  ruleControls.hidden = state.mode !== "fix";
   if (state.mode === "fix") {
-    dropTitle.textContent = "Drop two .fit files here";
+    dropTitle.textContent = "Drop two .fit files";
     dropCopy.textContent = "one recording with cadence lock, and one with better heart rate";
-    browseBtn.textContent = "Choose two FIT files";
+    dropCopy.hidden = false;
+    browseBtn.textContent = "Choose files";
     fileInput.multiple = true;
     return;
   }
-  dropTitle.textContent = "Drop .fit files here";
-  dropCopy.textContent = "or choose files from your computer";
-  browseBtn.textContent = "Choose FIT files";
+  dropTitle.textContent = "Drop .fit files";
+  dropCopy.textContent = "";
+  dropCopy.hidden = true;
+  browseBtn.textContent = "Choose files";
 }
 
 function setStatus(message) {
