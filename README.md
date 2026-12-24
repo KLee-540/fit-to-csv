@@ -11,6 +11,36 @@ Convert `.fit` activity files to `.csv`.
 
 The converter runs locally in the browser. Activity files are not uploaded.
 
+## Test a branch locally
+
+Use this when you want the latest copy of a pull request or of `main`. `Open Converter.bat` still opens `index.html` directly and does not need Git or Node.js.
+
+One-time setup:
+
+1. Install [Git for Windows](https://git-scm.com/download/win) and [Node.js](https://nodejs.org/).
+2. Clone the repository once:
+
+```bat
+git clone https://github.com/KLee-540/fit-to-csv.git
+```
+
+3. Open the cloned `fit-to-csv` folder.
+
+Each later test:
+
+1. Double-click `Test Locally.bat`.
+2. The script fetches origin, checks out the branch to test, starts `node scripts/serve.mjs`, and opens http://127.0.0.1:8765/.
+3. Leave the **FIT to CSV server** window open while you test. Close that window to stop the server.
+
+By default the script checks out `cursor/same-line-hover-8e02`. To test another branch, either change the `BRANCH=` line at the top of `Test Locally.bat`, or run:
+
+```bat
+"Test Locally.bat" main
+"Test Locally.bat" cursor/some-branch
+```
+
+If port 8765 is already in use, the script stops the old process on that port. If it cannot stop that process, it says so and exits.
+
 ## Fix cadence lock
 
 1. Switch to **Fix cadence lock**.
