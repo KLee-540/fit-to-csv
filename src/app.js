@@ -25,8 +25,7 @@ const ruleInputs = {
   hrDifferenceThresholdBpm: document.querySelector("#rule-hr-diff-bpm"),
   hrDifferenceDurationSeconds: document.querySelector("#rule-hr-diff-seconds"),
   cadenceLockMinDurationSeconds: document.querySelector("#rule-lock-seconds"),
-  cadenceLockListThresholdBpm: document.querySelector("#rule-lock-list-bpm"),
-  cadenceLockReplacementThresholdBpm: document.querySelector("#rule-lock-replace-bpm"),
+  cadenceLockThresholdBpm: document.querySelector("#rule-lock-bpm"),
 };
 
 const state = {
@@ -335,7 +334,7 @@ function renderCompare(compare) {
   if (targetSuggestions.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = `No sections in ${compare.target.name} differ from ${compare.source.name} by more than ${state.rules.hrDifferenceThresholdBpm} bpm for more than ${state.rules.hrDifferenceDurationSeconds} seconds.`;
+    empty.textContent = `No sections in ${compare.target.name} match the current detection rules for ${compare.source.name}.`;
     card.appendChild(empty);
     return card;
   }

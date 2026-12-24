@@ -10,8 +10,7 @@ export const DEFAULT_DETECTION_RULES = {
   hrDifferenceThresholdBpm: 5,
   hrDifferenceDurationSeconds: 10,
   cadenceLockMinDurationSeconds: 20,
-  cadenceLockListThresholdBpm: 5,
-  cadenceLockReplacementThresholdBpm: 8,
+  cadenceLockThresholdBpm: 5,
 };
 
 export function resolveDetectionRules(rules = {}) {
@@ -25,14 +24,7 @@ export function resolveDetectionRules(rules = {}) {
       rules.cadenceLockMinDurationSeconds,
       DEFAULT_DETECTION_RULES.cadenceLockMinDurationSeconds,
     ),
-    cadenceLockListThresholdBpm: finiteRule(
-      rules.cadenceLockListThresholdBpm,
-      DEFAULT_DETECTION_RULES.cadenceLockListThresholdBpm,
-    ),
-    cadenceLockReplacementThresholdBpm: finiteRule(
-      rules.cadenceLockReplacementThresholdBpm,
-      DEFAULT_DETECTION_RULES.cadenceLockReplacementThresholdBpm,
-    ),
+    cadenceLockThresholdBpm: finiteRule(rules.cadenceLockThresholdBpm, DEFAULT_DETECTION_RULES.cadenceLockThresholdBpm),
   };
 }
 
@@ -43,7 +35,7 @@ export function shouldReportCadenceLock(suggestion, rules) {
   if (suggestion.kind === "heart_rate_difference") {
     return delta >= resolved.hrDifferenceThresholdBpm;
   }
-  return delta >= resolved.cadenceLockListThresholdBpm;
+  return delta >= resolved.cadenceLockThresholdBpm;
 }
 
 export function compareCadenceLock(target, source, rules) {
@@ -227,7 +219,7 @@ function buildSuggestion({ id, lockedFile, section, lockedActivity, donorActivit
       canReplace = false;
       reason = "The other file's heart rate is too close to treat as a correction.";
     }
-  } else if (delta == null || delta < resolved.cadenceLockReplacementThresholdBpm) {
+  } else if (delta == null || delta < resolved.cadenceLockThresholdBpm) {
     canReplace = false;
     reason = "The other file's heart rate is too close to the locked values to treat as a correction.";
   }

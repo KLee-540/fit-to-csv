@@ -10,9 +10,8 @@ assert(
   DEFAULT_DETECTION_RULES.hrDifferenceThresholdBpm === 5 &&
     DEFAULT_DETECTION_RULES.hrDifferenceDurationSeconds === 10 &&
     DEFAULT_DETECTION_RULES.cadenceLockMinDurationSeconds === 20 &&
-    DEFAULT_DETECTION_RULES.cadenceLockListThresholdBpm === 5 &&
-    DEFAULT_DETECTION_RULES.cadenceLockReplacementThresholdBpm === 8,
-  "defaults should match the original detection rules",
+    DEFAULT_DETECTION_RULES.cadenceLockThresholdBpm === 5,
+  "defaults should match the detection rules",
 );
 
 const lockTarget = activity("watch", lockSamples({ lockSeconds: 26, lockedHr: 172, trueHr: 148, cadence: 86 }));
@@ -41,18 +40,24 @@ const closeLockSuggestion = closeLock.suggestions.find((item) => item.lockedFile
 assert(closeLockSuggestion, "expected a close cadence-lock suggestion");
 assert(
   shouldReportCadenceLock(closeLockSuggestion),
-  "a 7 bpm cadence-lock gap should be listed at the default 5 bpm list threshold",
+  "a 7 bpm cadence-lock gap should be listed at the default 5 bpm threshold",
 );
-assert(!closeLockSuggestion.canReplace, "a 7 bpm cadence-lock gap should not be replaceable at the default 8 bpm threshold");
+assert(closeLockSuggestion.canReplace, "a 7 bpm cadence-lock gap should be correctable at the default 5 bpm threshold");
 assert(
-  !shouldReportCadenceLock(closeLockSuggestion, { cadenceLockListThresholdBpm: 8 }),
-  "raising the cadence-lock list threshold should hide a 7 bpm lock",
+  !shouldReportCadenceLock(closeLockSuggestion, { cadenceLockThresholdBpm: 8 }),
+  "raising the cadence-lock heart-rate threshold should hide a 7 bpm lock",
 );
 assert(
-  compareCadenceLock(closeLockTarget, closeLockDonor, { cadenceLockReplacementThresholdBpm: 7 }).suggestions.find(
+  compareCadenceLock(closeLockTarget, closeLockDonor, { cadenceLockThresholdBpm: 7 }).suggestions.find(
     (item) => item.lockedFile === "target" && item.kind === "cadence_lock",
   )?.canReplace,
-  "cadence-lock replacement uses at-least, so a 7 bpm gap should be replaceable at a 7 bpm threshold",
+  "cadence-lock uses at-least, so a 7 bpm gap should be correctable at a 7 bpm threshold",
+);
+assert(
+  !compareCadenceLock(closeLockTarget, closeLockDonor, { cadenceLockThresholdBpm: 8 }).suggestions.find(
+    (item) => item.lockedFile === "target" && item.kind === "cadence_lock",
+  )?.canReplace,
+  "raising the cadence-lock heart-rate threshold to 8 should make a 7 bpm gap uncorrectable",
 );
 
 const diffTarget = activity("watch-diff", differenceSamples({ seconds: 13, targetHr: 160, donorHr: 148 }));
