@@ -345,6 +345,10 @@ select {
   text-align: right;
 }
 
+.chart-tooltip.is-compare .chart-tooltip-value {
+  font-weight: 700;
+}
+
 .chart-tooltip-time {
   font-size: 13px;
   font-weight: 400;

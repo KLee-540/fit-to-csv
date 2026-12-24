@@ -572,7 +572,7 @@ function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries,
 
 function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points) {
   const rows = [
-    `<span class="chart-tooltip-row chart-tooltip-time"><span class="chart-tooltip-label">Time:</span><span>${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</span></span>`,
+    `<span class="chart-tooltip-row chart-tooltip-time"><span class="chart-tooltip-label">Time:</span><span class="chart-tooltip-value">${escapeHtml(formatTime(point.timestamp))} (${escapeHtml(formatElapsed(point.elapsed))})</span></span>`,
   ];
   const keys = new Set(seriesList.map((series) => series.key));
   const aIsPrimary = primaryLabel !== "B";
@@ -592,11 +592,11 @@ function compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points)
 }
 
 function compareHeartRateRow(aValue, bValue) {
-  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span>${formatCompareTooltipNumber(aValue, "heartRate")}, ${formatCompareTooltipNumber(bValue, "heartRate")}</span></span>`;
+  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span class="chart-tooltip-value">${formatCompareTooltipNumber(aValue, "heartRate")}, ${formatCompareTooltipNumber(bValue, "heartRate")}</span></span>`;
 }
 
 function comparePrimaryRow(key, value) {
-  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span>${formatCompareTooltipNumber(value, key)}</span></span>`;
+  return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span class="chart-tooltip-value">${formatCompareTooltipNumber(value, key)}</span></span>`;
 }
 
 function formatCompareTooltipNumber(value, key) {
