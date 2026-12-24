@@ -24446,7 +24446,7 @@
     line.className = "lock-row-line";
     const kind = document.createElement("span");
     kind.className = "lock-row-kind";
-    kind.textContent = suggestion.kind === "heart_rate_difference" ? "Heart-rate difference" : "Cadence lock";
+    kind.textContent = suggestion.kind === "heart_rate_difference" ? "HR difference" : "Cadence lock";
     const time = document.createElement("span");
     time.className = "lock-row-time";
     time.textContent = `${formatDisplayTimestamp(suggestion.start)} \u2192 ${formatDisplayTimestamp(suggestion.end)}`;
@@ -24460,20 +24460,22 @@
     } else if (suggestion.kind === "heart_rate_difference") {
       metrics.append(
         "HR ",
-        boldValue(formatBpm(suggestion.lockedMedianHr)),
-        " vs HR ",
+        boldValue(formatNumber(suggestion.lockedMedianHr)),
+        " vs ",
         boldValue(formatBpm(suggestion.donorMedianHr)),
         " \xB7 difference ",
         boldValue(formatBpm(suggestion.deltaBpm))
       );
     } else {
       metrics.append(
-        "locked HR ",
-        boldValue(formatBpm(suggestion.lockedMedianHr)),
-        " vs cadence ",
-        boldValue(formatNumber(suggestion.lockedMedianCadence)),
-        " \xB7 HR ",
-        boldValue(formatBpm(suggestion.donorMedianHr))
+        "HR ",
+        boldValue(formatNumber(suggestion.lockedMedianHr)),
+        " vs ",
+        boldValue(formatBpm(suggestion.donorMedianHr)),
+        " \xB7 difference ",
+        boldValue(formatBpm(suggestion.deltaBpm)),
+        " \xB7 cadence ",
+        boldValue(formatNumber(suggestion.lockedMedianCadence))
       );
     }
     line.append(kind, time, duration, metrics);
