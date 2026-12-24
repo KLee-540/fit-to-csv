@@ -1,5 +1,5 @@
 import { convertFit, baseName, formatDisplayTimestamp } from "./convert.js";
-import { downloadText, toCsv } from "./csv.js";
+import { downloadBytes, downloadText, toCsv } from "./csv.js";
 import { parseFitActivity } from "./parse-activity.js";
 import {
   applyHeartRateFixes,
@@ -9,6 +9,7 @@ import {
 } from "./cadence-lock.js";
 import { renderActivityChart } from "./chart.js";
 import { syncActivityRows } from "./sync-activities.js";
+import { writeCorrectedFit } from "./write-corrected-fit.js";
 
 const dropzone = document.querySelector("#dropzone");
 const fileInput = document.querySelector("#file-input");
@@ -400,6 +401,21 @@ function renderCompare(compare) {
     );
   });
   actions.appendChild(downloadBtn);
+
+  const downloadFitBtn = document.createElement("button");
+  downloadFitBtn.type = "button";
+  downloadFitBtn.className = "btn";
+  downloadFitBtn.textContent = "Download corrected FIT";
+  downloadFitBtn.disabled = !compare.corrected;
+  downloadFitBtn.addEventListener("click", () => {
+    try {
+      const bytes = writeCorrectedFit(compare.target.buffer, compare.corrected.appliedRecords);
+      downloadBytes(`${baseName(compare.target.name)}_hr_corrected.fit`, bytes);
+    } catch (error) {
+      setStatus(friendlyError(error));
+    }
+  });
+  actions.appendChild(downloadFitBtn);
   card.appendChild(actions);
 
   if (compare.applied) {
@@ -516,6 +532,7 @@ function applySelectedFixes(compare) {
     rows,
     columns,
     replaced: appliedRecords.filter((record) => record.heartRateCorrected).length,
+    appliedRecords,
   };
   compare.applied = true;
 }

@@ -7,7 +7,14 @@ export function toCsv(rows, columns) {
 }
 
 export function downloadText(filename, text, mime = "text/csv;charset=utf-8") {
-  const blob = new Blob(["\uFEFF", text], { type: mime });
+  downloadBlob(filename, new Blob(["\uFEFF", text], { type: mime }));
+}
+
+export function downloadBytes(filename, bytes, mime = "application/octet-stream") {
+  downloadBlob(filename, new Blob([bytes], { type: mime }));
+}
+
+function downloadBlob(filename, blob) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
