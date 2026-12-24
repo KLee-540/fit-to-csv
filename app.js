@@ -23998,8 +23998,8 @@
       const target = pickDefaultTarget(first, second);
       const source = target === first ? second : first;
       state.compare = {
-        first,
-        second,
+        first: target,
+        second: source,
         targetName: target.name,
         selected: /* @__PURE__ */ new Set(),
         selectionReady: false,
@@ -24018,8 +24018,9 @@
   async function rebuildCompare() {
     const compare = state.compare;
     if (!compare) return;
-    const target = compare.targetName === compare.first.name ? compare.first : compare.second;
-    const source = target === compare.first ? compare.second : compare.first;
+    assignCorrectedFileAsA(compare);
+    const target = compare.first;
+    const source = compare.second;
     target.activity.name = target.name;
     source.activity.name = source.name;
     const analysis = compareCadenceLock(target.activity, source.activity, state.rules);
@@ -24031,6 +24032,12 @@
     compare.selectionReady = true;
     compare.applied = false;
     compare.corrected = null;
+  }
+  function assignCorrectedFileAsA(compare) {
+    if (compare.targetName === compare.first.name) return;
+    const previousFirst = compare.first;
+    compare.first = compare.second;
+    compare.second = previousFirst;
   }
   function pickDefaultTarget(first, second) {
     const firstLocks = compareCadenceLock(
