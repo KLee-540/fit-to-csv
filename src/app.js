@@ -448,7 +448,7 @@ function renderSuggestion(compare, suggestion) {
 
   const kind = document.createElement("span");
   kind.className = "lock-row-kind";
-  kind.textContent = suggestion.kind === "heart_rate_difference" ? "Heart-rate difference" : "Cadence lock";
+  kind.textContent = suggestion.kind === "heart_rate_difference" ? "HR difference" : "Cadence lock";
 
   const time = document.createElement("span");
   time.className = "lock-row-time";
@@ -477,6 +477,8 @@ function renderSuggestion(compare, suggestion) {
       boldValue(formatNumber(suggestion.lockedMedianHr)),
       " vs ",
       boldValue(formatBpm(suggestion.donorMedianHr)),
+      " · difference ",
+      boldValue(formatBpm(suggestion.deltaBpm)),
       " · cadence ",
       boldValue(formatNumber(suggestion.lockedMedianCadence)),
     );
