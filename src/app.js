@@ -18,10 +18,6 @@ const results = document.querySelector("#results");
 const statusEl = document.querySelector("#status");
 const toolbar = document.querySelector(".toolbar");
 const clearBtn = document.querySelector("#clear-btn");
-const modeButtons = [...document.querySelectorAll("[data-mode]")];
-const dropTitle = document.querySelector("#drop-title");
-const dropCopy = document.querySelector("#drop-copy");
-const ruleControls = document.querySelector("#rule-controls");
 const ruleInputs = {
   hrDifferenceThresholdBpm: document.querySelector("#rule-hr-diff-bpm"),
   hrDifferenceDurationSeconds: document.querySelector("#rule-hr-diff-seconds"),
@@ -30,8 +26,6 @@ const ruleInputs = {
 };
 
 const state = {
-  mode: "convert",
-  items: [],
   compare: null,
   rules: { ...DEFAULT_DETECTION_RULES },
 };
@@ -46,17 +40,9 @@ fileInput.addEventListener("change", () => {
   fileInput.value = "";
 });
 clearBtn.addEventListener("click", () => {
-  state.items = [];
   state.compare = null;
   render();
 });
-for (const button of modeButtons) {
-  button.addEventListener("click", () => {
-    state.mode = button.dataset.mode;
-    updateModeCopy();
-    render();
-  });
-}
 
 for (const [key, input] of Object.entries(ruleInputs)) {
   input.addEventListener("change", async () => {
@@ -93,43 +79,13 @@ dropzone.addEventListener("drop", (event) => {
   handleFiles(event.dataTransfer.files);
 });
 
-updateModeCopy();
-
 async function handleFiles(fileList) {
   const files = [...fileList].filter((file) => /\.fit$/i.test(file.name));
   if (files.length === 0) {
-    setStatus("Drop one or more .fit files.");
+    setStatus("Drop exactly two FIT files of the same activity.");
     return;
   }
-
-  if (state.mode === "fix") {
-    await handleCompareFiles(files);
-    return;
-  }
-
-  setStatus(`Converting ${files.length} file${files.length === 1 ? "" : "s"}…`);
-
-  for (const file of files) {
-    const item = {
-      id: crypto.randomUUID(),
-      name: file.name,
-      size: file.size,
-      buffer: await file.arrayBuffer(),
-      result: null,
-      error: "",
-      tab: "records",
-    };
-    try {
-      item.result = await convertFit(item.buffer, { timeZone: "local" });
-    } catch (error) {
-      item.error = friendlyError(error);
-    }
-    state.items.unshift(item);
-  }
-
-  setStatus("");
-  render();
-  showResults();
+  await handleCompareFiles(files);
 }
 
 async function handleCompareFiles(files) {
@@ -225,25 +181,13 @@ function pickDefaultTarget(first, second) {
 }
 
 function render() {
-  const hasResults = state.mode === "fix" ? Boolean(state.compare) : state.items.length > 0;
+  const hasResults = Boolean(state.compare);
   clearBtn.hidden = !hasResults;
   toolbar.hidden = !hasResults;
   results.replaceChildren();
-
-  for (const button of modeButtons) {
-    button.classList.toggle("is-active", button.dataset.mode === state.mode);
-  }
-  ruleControls.hidden = state.mode !== "fix";
   syncRuleInputs();
 
-  if (state.mode === "fix") {
-    if (state.compare) results.appendChild(renderCompare(state.compare));
-    return;
-  }
-
-  for (const item of state.items) {
-    results.appendChild(renderItem(item));
-  }
+  if (state.compare) results.appendChild(renderCompare(state.compare));
 }
 
 function renderCompare(compare) {
@@ -535,126 +479,6 @@ function applySelectedFixes(compare) {
   compare.applied = true;
 }
 
-function renderItem(item) {
-  const card = document.createElement("article");
-  card.className = "card";
-
-  const header = document.createElement("div");
-  header.className = "card-head";
-  header.innerHTML = `
-    <div>
-      <h2></h2>
-      <p class="meta"></p>
-    </div>
-  `;
-  header.querySelector("h2").textContent = item.name;
-  header.querySelector(".meta").textContent = item.error
-    ? item.error
-    : describe(item);
-
-  card.appendChild(header);
-
-  if (item.error || !item.result) {
-    card.classList.add("is-error");
-    return card;
-  }
-
-  const actions = document.createElement("div");
-  actions.className = "actions";
-  actions.append(
-    downloadButton("Download records CSV", item, "records"),
-    downloadButton("Download laps CSV", item, "laps"),
-    downloadButton("Download pauses CSV", item, "pauses"),
-    downloadButton("Download summary CSV", item, "sessions"),
-  );
-  card.appendChild(actions);
-
-  const tabs = document.createElement("div");
-  tabs.className = "tabs";
-  for (const tab of ["records", "laps", "pauses", "sessions"]) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = item.tab === tab ? "tab is-active" : "tab";
-    button.textContent = tabLabel(tab, item.result[tab].rows.length);
-    button.addEventListener("click", () => {
-      item.tab = tab;
-      render();
-    });
-    tabs.appendChild(button);
-  }
-  card.appendChild(tabs);
-  if (item.tab === "records") {
-    card.appendChild(renderActivityChart(item.result.records.rows, { formatTime: formatDisplayTimestamp }));
-  }
-  card.appendChild(renderTable(item.result[item.tab], item.tab));
-  return card;
-}
-
-function downloadButton(label, item, kind) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "btn";
-  button.textContent = label;
-  button.disabled = item.result[kind].rows.length === 0;
-  button.addEventListener("click", () => {
-    const table = item.result[kind];
-    const suffix = kind === "sessions" ? "summary" : kind;
-    downloadText(`${baseName(item.name)}_${suffix}.csv`, toCsv(table.rows, table.columns));
-  });
-  return button;
-}
-
-function renderTable(table, tab) {
-  const wrap = document.createElement("div");
-  wrap.className = "table-wrap";
-
-  if (table.rows.length === 0) {
-    wrap.innerHTML = `<p class="empty">${
-      tab === "pauses" ? "No pauses in this activity." : "No rows in this section."
-    }</p>`;
-    return wrap;
-  }
-
-  const preview = table.rows.slice(0, 12);
-  const columns = table.columns.slice(0, 10);
-  const totalRows = table.totalRows ?? table.rows.length;
-  const html = [
-    "<table><thead><tr>",
-    ...columns.map((column) => `<th>${escapeHtml(column)}</th>`),
-    "</tr></thead><tbody>",
-    ...preview.map(
-      (row) =>
-        `<tr>${columns
-          .map((column) => `<td>${escapeHtml(displayCell(column, row[column]))}</td>`)
-          .join("")}</tr>`,
-    ),
-    "</tbody></table>",
-  ].join("");
-
-  wrap.innerHTML = html;
-  const note = document.createElement("p");
-  note.className = "preview-note";
-  note.textContent =
-    table.previewLabel ??
-    `Previewing ${preview.length} of ${totalRows} rows and ${columns.length} of ${table.columns.length} columns. The CSV download includes everything.`;
-  wrap.appendChild(note);
-  return wrap;
-}
-
-function describe(item) {
-  const summary = item.result.summary;
-  const bits = [
-    summary.sport,
-    summary.manufacturer,
-    summary.product,
-    formatDistance(summary.distance_m),
-    formatDuration(summary.timer_time_s || summary.elapsed_time_s),
-    `${summary.records} points`,
-    summary.pauses ? `${summary.pauses} pause${summary.pauses === 1 ? "" : "s"}` : "",
-  ].filter(Boolean);
-  return bits.join(" · ");
-}
-
 function compareLetter(compare, file) {
   return file === compare.first ? "A" : "B";
 }
@@ -666,17 +490,6 @@ function describeCompare(compare) {
     `using ${compareLetter(compare, compare.source)}`,
     overlap > 0 ? `${formatDuration(overlap)} overlap` : "no overlap",
   ].join(" · ");
-}
-
-function tabLabel(tab, count) {
-  const names = { records: "Records", laps: "Laps", pauses: "Pauses", sessions: "Summary" };
-  return `${names[tab]} (${count})`;
-}
-
-function formatDistance(meters) {
-  const value = Number(meters);
-  if (!Number.isFinite(value) || value <= 0) return "";
-  return value >= 1000 ? `${(value / 1000).toFixed(2)} km` : `${Math.round(value)} m`;
 }
 
 function formatDuration(seconds) {
@@ -708,44 +521,12 @@ function syncRuleInputs() {
   }
 }
 
-function updateModeCopy() {
-  ruleControls.hidden = state.mode !== "fix";
-  if (state.mode === "fix") {
-    dropTitle.textContent = "Drop two .fit files";
-    dropCopy.textContent = "one recording with cadence lock, and one with better heart rate";
-    dropCopy.hidden = false;
-    browseBtn.textContent = "Choose files";
-    fileInput.multiple = true;
-    return;
-  }
-  dropTitle.textContent = "Drop .fit files";
-  dropCopy.textContent = "";
-  dropCopy.hidden = true;
-  browseBtn.textContent = "Choose files";
-}
-
 function setStatus(message) {
   statusEl.textContent = message;
 }
 
 function showResults() {
   results.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-function displayCell(column, value) {
-  if (value == null || value === "") return "";
-  if (column === "timestamp" || column === "start_time" || column === "end_time") {
-    return formatDisplayTimestamp(value);
-  }
-  return value;
-}
-
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 }
 
 function friendlyError(error) {

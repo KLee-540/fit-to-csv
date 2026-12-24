@@ -3,36 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>FIT to CSV</title>
+    <title>HR Cadence Lock Fix</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <main class="page">
       <header class="hero">
         <p class="eyebrow">Activity files</p>
-        <h1>FIT to CSV</h1>
+        <h1>HR Cadence Lock Fix</h1>
         <p class="lede">
-          Convert Garmin, COROS, Strava, Apple Watch, and other FIT activity
-          files into spreadsheet-ready CSV, including laps and pauses. You can
-          also compare two recordings of the same activity and replace
+          Compare two recordings of the same activity and replace
           cadence-locked heart rate. Files stay on this computer.
         </p>
       </header>
 
       <section class="panel">
-        <div class="mode-switch" role="tablist" aria-label="Converter mode">
-          <button class="mode is-active" type="button" data-mode="convert">Convert files</button>
-          <button class="mode" type="button" data-mode="fix">Fix cadence lock</button>
-        </div>
         <div id="dropzone" class="dropzone">
           <input id="file-input" type="file" accept=".fit,.FIT" multiple hidden />
           <div class="drop-text">
-            <p class="drop-title" id="drop-title">Drop .fit files</p>
-            <p class="drop-copy" id="drop-copy" hidden></p>
+            <p class="drop-title" id="drop-title">Drop two .fit files</p>
+            <p class="drop-copy" id="drop-copy">one recording with cadence lock, and one with better heart rate</p>
           </div>
           <button id="browse-btn" class="btn btn-primary" type="button">Choose files</button>
         </div>
-        <div id="rule-controls" class="rule-controls" hidden>
+        <div id="rule-controls" class="rule-controls">
           <div class="rule-row">
             <label for="rule-hr-diff-bpm">Heart-rate difference threshold</label>
             <input id="rule-hr-diff-bpm" type="number" min="0" step="1" value="5" />

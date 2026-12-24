@@ -1,15 +1,14 @@
 # FIT to CSV
 
-Convert `.fit` activity files to `.csv`.
+Replace cadence-locked heart rate in `.fit` activity files.
 
-## Use the converter
+## Use the app
 
 1. Double-click `Open Converter.bat`, or open `index.html` in Chrome or Edge.
-2. Drop one or more `.fit` files onto the page.
-3. Review the records chart for heart rate, elevation, and pace. Hover the chart to see the local time, activity elapsed time, and values at that point.
-4. Download records, laps, pauses, or a session summary as CSV.
+2. Drop two FIT recordings of the same activity, such as a watch file and a chest-strap file.
+3. Review the sections where heart rate tracks cadence, including doubled running cadence.
 
-The converter runs locally in the browser. Activity files are not uploaded.
+The app runs locally in the browser. Activity files are not uploaded.
 
 ## Test a branch locally
 
@@ -43,12 +42,11 @@ If port 8765 is already in use, the script stops the old process on that port. I
 
 ## Fix cadence lock
 
-1. Switch to **Fix cadence lock**.
-2. Drop two FIT recordings of the same activity, such as a watch file and a chest-strap file.
-3. Review the sections where heart rate tracks cadence, including doubled running cadence. The file being corrected is always A and the donor file is always B. The charts overlay heart rate, pace, and cadence from both files when those values are present. Hovering the graph shows a right-aligned Time label, with the activity time and elapsed time in parentheses in the data column, then right-aligned labels. Heart rate shows comma-separated A, B values with a space after the comma. Pace, elevation, and cadence show A only. GPS is omitted from the hover. Heart rate and elevation are whole numbers. Elevation follows pace. The hover shows unit labels: bpm, /km, m, and spm. Hover values, including the unit labels, are bold. Labels such as Time, Heart rate, Pace, Elevation, and Cadence stay unbolded. Pace uses `/km` with no space after the value, for example `Pace: 5:23/km`. Heart rate uses one bpm label at the end whenever either heart-rate value is not zero, for example `Heart rate: 0, 142 bpm`. Omit bpm only when both heart-rate values are zero. A single metric that is zero, such as `Elevation: 0`, is shown without its unit label.
-4. Change the detection values if needed. Heart-rate difference sections use a more-than threshold and duration. Cadence-lock sections use an at-least duration and one heart-rate threshold. A cadence-lock section is listed and correctable when the median heart-rate difference is at least that threshold. Changing a value recomputes the sections. Defaults are 5 bpm, 10 seconds, 20 seconds, and 5 bpm.
-5. Keep or uncheck each suggested replacement from the other file. Uncheck a section to leave its heart rate unchanged.
-6. Apply the selected sections and download a corrected records CSV or a corrected FIT file. The FIT download starts from file A and changes only the selected heart-rate values, plus lap and session heart-rate averages that can be recomputed from those records.
+1. Drop two FIT recordings of the same activity, such as a watch file and a chest-strap file.
+2. Review the sections where heart rate tracks cadence, including doubled running cadence. The file being corrected is always A and the donor file is always B. The charts overlay heart rate, pace, and cadence from both files when those values are present. Hovering the graph shows a right-aligned Time label, with the activity time and elapsed time in parentheses in the data column, then right-aligned labels. Heart rate shows comma-separated A, B values with a space after the comma. Pace, elevation, and cadence show A only. GPS is omitted from the hover. Heart rate and elevation are whole numbers. Elevation follows pace. The hover shows unit labels: bpm, /km, m, and spm. Hover values, including the unit labels, are bold. Labels such as Time, Heart rate, Pace, Elevation, and Cadence stay unbolded. Pace uses `/km` with no space after the value, for example `Pace: 5:23/km`. Heart rate uses one bpm label at the end whenever either heart-rate value is not zero, for example `Heart rate: 0, 142 bpm`. Omit bpm only when both heart-rate values are zero. A single metric that is zero, such as `Elevation: 0`, is shown without its unit label.
+3. Change the detection values if needed. Heart-rate difference sections use a more-than threshold and duration. Cadence-lock sections use an at-least duration and one heart-rate threshold. A cadence-lock section is listed and correctable when the median heart-rate difference is at least that threshold. Changing a value recomputes the sections. Defaults are 5 bpm, 10 seconds, 20 seconds, and 5 bpm.
+4. Keep or uncheck each suggested replacement from the other file. Uncheck a section to leave its heart rate unchanged.
+5. Apply the selected sections and download a corrected records CSV or a corrected FIT file. The FIT download starts from file A and changes only the selected heart-rate values, plus lap and session heart-rate averages that can be recomputed from those records.
 
 A section is offered only when the other file has overlapping heart rate that does not look cadence-locked and differs from the locked values.
 
@@ -56,11 +54,7 @@ If a file records heart rate only every few seconds, the missing samples between
 
 ## What you get
 
-- **Records**: one row per track point, with time, GPS, distance, speed, pace, heart rate, a paused flag, and other sensor fields present in the file. Gaps between recorded heart-rate samples are filled in `heart_rate_filled_bpm`.
-- **Laps**: lap splits
-- **Pauses**: timer stop/start intervals, with start time, end time, and duration
-- **Summary**: session totals such as distance, duration, paused time, ascent, and calories
-- **Corrected records**: the same track points after you approve heart-rate replacements, with the original heart rate kept in `heart_rate_original_bpm`
+- **Corrected records**: the track points after you approve heart-rate replacements, with the original heart rate kept in `heart_rate_original_bpm`
 - **Corrected FIT**: file A with the selected heart-rate replacements written back as whole bpm. GPS, cadence, power, altitude, timestamps, events, device info, developer fields, and other messages stay as they were. Lap and session heart-rate averages are updated when those fields are present.
 
 On-screen times show the local clock time as h:mm:ss am/pm. CSV timestamps use local time. Distances are metres, speeds are km/h.
