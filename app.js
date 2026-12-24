@@ -24211,7 +24211,7 @@
     checkbox.addEventListener("change", () => {
       toggleSection(compare, suggestion.id, checkbox.checked);
     });
-    const detail = suggestion.canReplace ? suggestion.kind === "heart_rate_difference" ? `${formatDuration(suggestion.duration_s)} \xB7 HR ${formatBpm(suggestion.lockedMedianHr)} vs ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)} \xB7 difference ${formatBpm(suggestion.deltaBpm)}` : `${formatDuration(suggestion.duration_s)} \xB7 locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} \xB7 ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}` : `${formatDuration(suggestion.duration_s)} \xB7 ${suggestion.reason}`;
+    const detail = suggestion.canReplace ? suggestion.kind === "heart_rate_difference" ? `${formatDuration(suggestion.duration_s)} \xB7 HR ${formatBpm(suggestion.lockedMedianHr)} vs HR ${formatBpm(suggestion.donorMedianHr)} \xB7 difference ${formatBpm(suggestion.deltaBpm)}` : `${formatDuration(suggestion.duration_s)} \xB7 locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} \xB7 HR ${formatBpm(suggestion.donorMedianHr)}` : `${formatDuration(suggestion.duration_s)} \xB7 ${suggestion.reason}`;
     const line = document.createElement("span");
     line.className = "lock-row-line";
     line.textContent = `${formatDisplayTimestamp(suggestion.start)} \u2192 ${formatDisplayTimestamp(suggestion.end)} \xB7 ${detail}`;

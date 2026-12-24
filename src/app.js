@@ -416,8 +416,8 @@ function renderSuggestion(compare, suggestion) {
 
   const detail = suggestion.canReplace
     ? suggestion.kind === "heart_rate_difference"
-      ? `${formatDuration(suggestion.duration_s)} · HR ${formatBpm(suggestion.lockedMedianHr)} vs ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)} · difference ${formatBpm(suggestion.deltaBpm)}`
-      : `${formatDuration(suggestion.duration_s)} · locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} · ${compare.source.name} HR ${formatBpm(suggestion.donorMedianHr)}`
+      ? `${formatDuration(suggestion.duration_s)} · HR ${formatBpm(suggestion.lockedMedianHr)} vs HR ${formatBpm(suggestion.donorMedianHr)} · difference ${formatBpm(suggestion.deltaBpm)}`
+      : `${formatDuration(suggestion.duration_s)} · locked HR ${formatBpm(suggestion.lockedMedianHr)} vs cadence ${formatNumber(suggestion.lockedMedianCadence)} · HR ${formatBpm(suggestion.donorMedianHr)}`
     : `${formatDuration(suggestion.duration_s)} · ${suggestion.reason}`;
   const line = document.createElement("span");
   line.className = "lock-row-line";

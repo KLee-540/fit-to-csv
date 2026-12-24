@@ -482,6 +482,7 @@ th {
 }
 
 .lock-row-line {
+  font-size: smaller;
   white-space: nowrap;
 }
 
