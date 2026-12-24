@@ -69,7 +69,7 @@ export function renderActivityChart(rows, options = {}) {
   const panelHeight = 132;
   const gap = 18;
   const hasElevationShade = points.some((point) => point.elevation != null);
-  const pad = { top: 28, right: hasElevationShade ? 52 : 18, bottom: 28, left: 58 };
+  const pad = { top: 28, right: 18, bottom: 28, left: 18 };
   const height = pad.top + available.length * panelHeight + (available.length - 1) * gap + 8;
   const plotWidth = width - pad.left - pad.right;
   const plotHeight = panelHeight - pad.top - pad.bottom;
@@ -202,9 +202,6 @@ export function renderActivityChart(rows, options = {}) {
 }
 
 function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, xMin, xMax, xScale, yScale, hasElevationShade, highlightRanges = [], primaryLabel = null) {
-  const values = seriesValues(points, series);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
   const shadeElevation = hasElevationShade && (series.key === "heartRate" || series.shadeOnly);
 
   const title = document.createElementNS(svgNS, "text");
@@ -221,7 +218,7 @@ function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, 
   svg.appendChild(title);
 
   if (shadeElevation) {
-    drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale);
+    drawElevationShade(svg, svgNS, points, plotHeight, top, xScale);
   }
 
   if (highlightRanges.length > 0) {
@@ -242,18 +239,6 @@ function drawPanel(svg, svgNS, series, points, pad, plotWidth, plotHeight, top, 
     line.setAttribute("y2", String(y));
     line.setAttribute("stroke", "#e4dccf");
     svg.appendChild(line);
-
-    const value = series.invert
-      ? min + ((max - min) * i) / 2
-      : max - ((max - min) * i) / 2;
-    const label = document.createElementNS(svgNS, "text");
-    label.setAttribute("x", String(pad.left - 8));
-    label.setAttribute("y", String(y + 4));
-    label.setAttribute("text-anchor", "end");
-    label.setAttribute("fill", "#5d675c");
-    label.setAttribute("font-size", "11");
-    label.textContent = formatValue(value, series.key);
-    svg.appendChild(label);
   }
 
   const compareKey = COMPARE_KEYS[series.key];
@@ -327,18 +312,8 @@ function drawTimeLabels(svg, svgNS, pad, plotHeight, top, xMin, xMax, xScale) {
   }
 }
 
-function drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale) {
+function drawElevationShade(svg, svgNS, points, plotHeight, top, xScale) {
   const elevationSeries = ELEVATION_SERIES;
-  const elevations = points.map((point) => point.elevation).filter((value) => value != null);
-  let min = Math.min(...elevations);
-  let max = Math.max(...elevations);
-  if (min === max) {
-    min -= 1;
-    max += 1;
-  }
-  const padRange = (max - min) * 0.08;
-  min -= padRange;
-  max += padRange;
   const yScale = valueScale(points, elevationSeries, top, plotHeight);
   const baseline = top + plotHeight;
   const gradientId = `elevation-shade-${crypto.randomUUID()}`;
@@ -369,19 +344,6 @@ function drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top,
   area.setAttribute("stroke-width", "1.25");
   area.setAttribute("stroke-opacity", "0.7");
   svg.appendChild(area);
-
-  for (let i = 0; i <= 2; i += 1) {
-    const y = top + (plotHeight * i) / 2;
-    const value = max - ((max - min) * i) / 2;
-    const label = document.createElementNS(svgNS, "text");
-    label.setAttribute("x", String(pad.left + plotWidth + 8));
-    label.setAttribute("y", String(y + 4));
-    label.setAttribute("text-anchor", "start");
-    label.setAttribute("fill", "#215c45");
-    label.setAttribute("font-size", "11");
-    label.textContent = value.toFixed(1);
-    svg.appendChild(label);
-  }
 }
 
 function areaPath(points, key, xScale, yScale, baseline) {
