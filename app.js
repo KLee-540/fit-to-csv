@@ -23279,7 +23279,7 @@
     title.setAttribute("fill", series.color);
     title.setAttribute("font-size", "12");
     title.setAttribute("font-weight", "700");
-    title.textContent = series.shadeOnly ? "Elevation shade (m)" : shadeElevation ? `${series.label} (${series.unit}) with elevation shade` : `${series.label} (${series.unit})`;
+    title.textContent = series.shadeOnly ? "Elevation shade" : shadeElevation ? `${series.label} with elevation shade` : series.label;
     svg.appendChild(title);
     if (shadeElevation) {
       drawElevationShade(svg, svgNS, points, pad, plotWidth, plotHeight, top, xScale);
@@ -23556,6 +23556,12 @@
     elevation: "Elevation",
     cadence: "Cadence"
   };
+  var COMPARE_UNITS = {
+    heartRate: "bpm",
+    pace: "min/km",
+    elevation: "m",
+    cadence: "spm"
+  };
   function tooltipHtml(point, seriesList, formatTime, compareLabel, compareSeries, primaryLabel, points = []) {
     if (compareLabel || primaryLabel) {
       return compareTooltipHtml(point, seriesList, formatTime, primaryLabel, points);
@@ -23603,10 +23609,17 @@
     return rows.join("");
   }
   function compareHeartRateRow(aValue, bValue) {
-    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span>${formatCompareTooltipNumber(aValue, "heartRate")}, ${formatCompareTooltipNumber(bValue, "heartRate")}</span></span>`;
+    const values = `${formatCompareTooltipNumber(aValue, "heartRate")}, ${formatCompareTooltipNumber(bValue, "heartRate")}`;
+    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS.heartRate}:</span><span>${withCompareUnit(values, [aValue, bValue], COMPARE_UNITS.heartRate)}</span></span>`;
   }
   function comparePrimaryRow(key, value) {
-    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span>${formatCompareTooltipNumber(value, key)}</span></span>`;
+    const text = formatCompareTooltipNumber(value, key);
+    return `<span class="chart-tooltip-row"><span class="chart-tooltip-label">${COMPARE_LABELS[key]}:</span><span>${withCompareUnit(text, [value], COMPARE_UNITS[key])}</span></span>`;
+  }
+  function withCompareUnit(text, values, unit) {
+    const present = values.filter((value) => value != null);
+    if (present.length === 0 || present.some((value) => Number(value) === 0)) return text;
+    return `${text} ${unit}`;
   }
   function formatCompareTooltipNumber(value, key) {
     if (value == null) return "-";
