@@ -23841,7 +23841,6 @@
   var clearBtn = document.querySelector("#clear-btn");
   var modeButtons = [...document.querySelectorAll("[data-mode]")];
   var dropTitle = document.querySelector("#drop-title");
-  var dropCopy = document.querySelector("#drop-copy");
   var ruleControls = document.querySelector("#rule-controls");
   var ruleInputs = {
     hrDifferenceThresholdBpm: document.querySelector("#rule-hr-diff-bpm"),
@@ -23855,7 +23854,11 @@
     compare: null,
     rules: { ...DEFAULT_DETECTION_RULES }
   };
-  browseBtn.addEventListener("click", () => fileInput.click());
+  browseBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    fileInput.click();
+  });
+  dropzone.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", () => {
     handleFiles(fileInput.files);
     fileInput.value = "";
@@ -24447,15 +24450,13 @@
   function updateModeCopy() {
     ruleControls.hidden = state.mode !== "fix";
     if (state.mode === "fix") {
-      dropTitle.textContent = "Drop two .fit files here";
-      dropCopy.textContent = "one recording with cadence lock, and one with better heart rate";
-      browseBtn.textContent = "Choose two FIT files";
+      dropTitle.textContent = "Drop two .fit files";
+      browseBtn.textContent = "Choose files";
       fileInput.multiple = true;
       return;
     }
-    dropTitle.textContent = "Drop .fit files here";
-    dropCopy.textContent = "or choose files from your computer";
-    browseBtn.textContent = "Choose FIT files";
+    dropTitle.textContent = "Drop .fit files";
+    browseBtn.textContent = "Choose files";
   }
   function setStatus(message) {
     statusEl.textContent = message;
