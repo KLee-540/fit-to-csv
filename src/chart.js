@@ -609,7 +609,7 @@ function comparePrimaryRow(key, value) {
 
 function withCompareUnit(text, values, unit) {
   const present = values.filter((value) => value != null);
-  if (present.length === 0 || present.some((value) => Number(value) === 0)) return text;
+  if (present.length === 0 || present.every((value) => Number(value) === 0)) return text;
   return `${text} ${unit}`;
 }
 
