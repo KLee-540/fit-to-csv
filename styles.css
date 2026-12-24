@@ -92,7 +92,10 @@ h1 {
 
 .rule-controls {
   display: grid;
-  gap: 12px;
+  grid-template-columns: repeat(3, max-content 4.5rem max-content);
+  justify-content: start;
+  column-gap: 8px;
+  row-gap: 12px;
   margin-top: 16px;
 }
 
@@ -101,25 +104,31 @@ h1 {
 }
 
 .rule-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 16px;
+  display: contents;
 }
 
-.rule-row-lock {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 12px 20px;
-}
-
-.rule-controls label {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 8px;
-  align-items: center;
+.rule-controls label,
+.rule-controls span {
+  align-self: center;
   color: var(--muted);
   font-size: 14px;
   white-space: nowrap;
+}
+
+.rule-controls span:not(.rule-spacer) {
+  padding-right: 16px;
+}
+
+.rule-controls label {
+  padding-right: 4px;
+}
+
+.rule-spacer {
+  grid-column: span 3;
+}
+
+.rule-row-lock {
+  display: contents;
 }
 
 .rule-controls input {
@@ -486,8 +495,12 @@ th {
     padding-top: 28px;
   }
 
-  .rule-row-lock {
-    flex-wrap: wrap;
+  .rule-controls {
+    grid-template-columns: max-content 4.5rem max-content;
+  }
+
+  .rule-spacer {
+    display: none;
   }
 
   .toolbar {

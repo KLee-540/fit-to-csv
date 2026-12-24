@@ -32,33 +32,24 @@
         </div>
         <div id="rule-controls" class="rule-controls" hidden>
           <div class="rule-row">
-            <label>
-              Heart-rate difference threshold
-              <input id="rule-hr-diff-bpm" type="number" min="0" step="1" value="5" />
-              bpm
-            </label>
-            <label>
-              Heart-rate difference duration
-              <input id="rule-hr-diff-seconds" type="number" min="0" step="1" value="10" />
-              seconds
-            </label>
+            <label for="rule-hr-diff-bpm">Heart-rate difference threshold</label>
+            <input id="rule-hr-diff-bpm" type="number" min="0" step="1" value="5" />
+            <span>bpm</span>
+            <label for="rule-hr-diff-seconds">Heart-rate difference duration</label>
+            <input id="rule-hr-diff-seconds" type="number" min="0" step="1" value="10" />
+            <span>seconds</span>
+            <span class="rule-spacer" aria-hidden="true"></span>
           </div>
           <div class="rule-row rule-row-lock">
-            <label>
-              Cadence-lock minimum duration
-              <input id="rule-lock-seconds" type="number" min="0" step="1" value="20" />
-              seconds
-            </label>
-            <label>
-              Cadence-lock list threshold
-              <input id="rule-lock-list-bpm" type="number" min="0" step="1" value="5" />
-              bpm
-            </label>
-            <label>
-              Cadence-lock replacement threshold
-              <input id="rule-lock-replace-bpm" type="number" min="0" step="1" value="8" />
-              bpm
-            </label>
+            <label for="rule-lock-seconds">Cadence-lock minimum duration</label>
+            <input id="rule-lock-seconds" type="number" min="0" step="1" value="20" />
+            <span>seconds</span>
+            <label for="rule-lock-list-bpm">Cadence-lock list threshold</label>
+            <input id="rule-lock-list-bpm" type="number" min="0" step="1" value="5" />
+            <span>bpm</span>
+            <label for="rule-lock-replace-bpm">Cadence-lock replacement threshold</label>
+            <input id="rule-lock-replace-bpm" type="number" min="0" step="1" value="8" />
+            <span>bpm</span>
           </div>
         </div>
 
