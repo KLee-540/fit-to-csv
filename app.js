@@ -23841,6 +23841,7 @@
   var clearBtn = document.querySelector("#clear-btn");
   var modeButtons = [...document.querySelectorAll("[data-mode]")];
   var dropTitle = document.querySelector("#drop-title");
+  var dropCopy = document.querySelector("#drop-copy");
   var ruleControls = document.querySelector("#rule-controls");
   var ruleInputs = {
     hrDifferenceThresholdBpm: document.querySelector("#rule-hr-diff-bpm"),
@@ -24451,11 +24452,15 @@
     ruleControls.hidden = state.mode !== "fix";
     if (state.mode === "fix") {
       dropTitle.textContent = "Drop two .fit files";
+      dropCopy.textContent = "one recording with cadence lock, and one with better heart rate";
+      dropCopy.hidden = false;
       browseBtn.textContent = "Choose files";
       fileInput.multiple = true;
       return;
     }
     dropTitle.textContent = "Drop .fit files";
+    dropCopy.textContent = "";
+    dropCopy.hidden = true;
     browseBtn.textContent = "Choose files";
   }
   function setStatus(message) {

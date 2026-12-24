@@ -159,10 +159,27 @@ h1 {
   background: #eef5f0;
 }
 
+.drop-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
 .drop-title {
   margin: 0;
   font-size: 15px;
   font-weight: 650;
+}
+
+.drop-copy {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.drop-copy[hidden] {
+  display: none;
 }
 
 .toolbar {

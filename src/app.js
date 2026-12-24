@@ -19,6 +19,7 @@ const toolbar = document.querySelector(".toolbar");
 const clearBtn = document.querySelector("#clear-btn");
 const modeButtons = [...document.querySelectorAll("[data-mode]")];
 const dropTitle = document.querySelector("#drop-title");
+const dropCopy = document.querySelector("#drop-copy");
 const ruleControls = document.querySelector("#rule-controls");
 const ruleInputs = {
   hrDifferenceThresholdBpm: document.querySelector("#rule-hr-diff-bpm"),
@@ -719,11 +720,15 @@ function updateModeCopy() {
   ruleControls.hidden = state.mode !== "fix";
   if (state.mode === "fix") {
     dropTitle.textContent = "Drop two .fit files";
+    dropCopy.textContent = "one recording with cadence lock, and one with better heart rate";
+    dropCopy.hidden = false;
     browseBtn.textContent = "Choose files";
     fileInput.multiple = true;
     return;
   }
   dropTitle.textContent = "Drop .fit files";
+  dropCopy.textContent = "";
+  dropCopy.hidden = true;
   browseBtn.textContent = "Choose files";
 }
 
