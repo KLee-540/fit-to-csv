@@ -90,6 +90,36 @@ h1 {
   color: var(--accent-ink);
 }
 
+.rule-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.rule-controls[hidden] {
+  display: none;
+}
+
+.rule-controls label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.rule-controls input {
+  width: 4.5rem;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 999px;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--ink);
+}
+
 .dropzone {
   border: 1.5px dashed #b7ae9e;
   border-radius: 18px;

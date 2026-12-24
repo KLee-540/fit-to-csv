@@ -22720,28 +22720,60 @@
 
   // src/cadence-lock.js
   var LOCK_TOLERANCE_BPM = 6;
-  var MIN_SECTION_SECONDS = 20;
   var MIN_LOCKED_RATIO = 0.7;
   var MAX_GAP_SECONDS = 3;
   var MATCH_WINDOW_MS = 2e3;
-  var MIN_REPLACEMENT_DELTA_BPM = 8;
-  var MIN_REPORT_DELTA_BPM = 5;
-  var MIN_DISAGREEMENT_SECONDS = 10;
   var MAX_SOURCE_LOCK_RATIO = 0.4;
-  function shouldReportCadenceLock(suggestion) {
-    return suggestion.deltaBpm == null || Math.abs(suggestion.deltaBpm) >= MIN_REPORT_DELTA_BPM;
+  var DEFAULT_DETECTION_RULES = {
+    hrDifferenceThresholdBpm: 5,
+    hrDifferenceDurationSeconds: 10,
+    cadenceLockMinDurationSeconds: 20,
+    cadenceLockListThresholdBpm: 5,
+    cadenceLockReplacementThresholdBpm: 8
+  };
+  function resolveDetectionRules(rules = {}) {
+    return {
+      hrDifferenceThresholdBpm: finiteRule(rules.hrDifferenceThresholdBpm, DEFAULT_DETECTION_RULES.hrDifferenceThresholdBpm),
+      hrDifferenceDurationSeconds: finiteRule(
+        rules.hrDifferenceDurationSeconds,
+        DEFAULT_DETECTION_RULES.hrDifferenceDurationSeconds
+      ),
+      cadenceLockMinDurationSeconds: finiteRule(
+        rules.cadenceLockMinDurationSeconds,
+        DEFAULT_DETECTION_RULES.cadenceLockMinDurationSeconds
+      ),
+      cadenceLockListThresholdBpm: finiteRule(
+        rules.cadenceLockListThresholdBpm,
+        DEFAULT_DETECTION_RULES.cadenceLockListThresholdBpm
+      ),
+      cadenceLockReplacementThresholdBpm: finiteRule(
+        rules.cadenceLockReplacementThresholdBpm,
+        DEFAULT_DETECTION_RULES.cadenceLockReplacementThresholdBpm
+      )
+    };
   }
-  function compareCadenceLock(target, source) {
+  function shouldReportCadenceLock(suggestion, rules) {
+    const resolved = resolveDetectionRules(rules);
+    if (suggestion.deltaBpm == null) return true;
+    const delta = Math.abs(suggestion.deltaBpm);
+    if (suggestion.kind === "heart_rate_difference") {
+      return delta >= resolved.hrDifferenceThresholdBpm;
+    }
+    return delta >= resolved.cadenceLockListThresholdBpm;
+  }
+  function compareCadenceLock(target, source, rules) {
+    const resolved = resolveDetectionRules(rules);
     const overlap = overlapRange(target.records, source.records);
-    const targetSections = detectCadenceLockSections(target);
-    const sourceSections = detectCadenceLockSections(source);
+    const targetSections = detectCadenceLockSections(target, resolved);
+    const sourceSections = detectCadenceLockSections(source, resolved);
     const suggestions = targetSections.map(
       (section, index) => buildSuggestion({
         id: `target-${index + 1}`,
         lockedFile: "target",
         section,
         lockedActivity: target,
-        donorActivity: source
+        donorActivity: source,
+        rules: resolved
       })
     );
     const reverse = sourceSections.map(
@@ -22750,25 +22782,28 @@
         lockedFile: "source",
         section,
         lockedActivity: source,
-        donorActivity: target
+        donorActivity: target,
+        rules: resolved
       })
     );
-    const targetDisagreements = detectHeartRateDisagreementSections(target, source, targetSections).map(
+    const targetDisagreements = detectHeartRateDisagreementSections(target, source, targetSections, resolved).map(
       (section, index) => buildSuggestion({
         id: `target-diff-${index + 1}`,
         lockedFile: "target",
         section,
         lockedActivity: target,
-        donorActivity: source
+        donorActivity: source,
+        rules: resolved
       })
     );
-    const sourceDisagreements = detectHeartRateDisagreementSections(source, target, sourceSections).map(
+    const sourceDisagreements = detectHeartRateDisagreementSections(source, target, sourceSections, resolved).map(
       (section, index) => buildSuggestion({
         id: `source-diff-${index + 1}`,
         lockedFile: "source",
         section,
         lockedActivity: source,
-        donorActivity: target
+        donorActivity: target,
+        rules: resolved
       })
     );
     return {
@@ -22780,7 +22815,8 @@
       )
     };
   }
-  function detectCadenceLockSections(activity) {
+  function detectCadenceLockSections(activity, rules) {
+    const resolved = resolveDetectionRules(rules);
     const records = activity.records ?? [];
     const flags = records.map((record) => lockMatch(record, activity.sport));
     const sections = [];
@@ -22795,16 +22831,17 @@
       if (start < 0) continue;
       const gap = (records[index].time - records[lastLocked].time) / 1e3;
       if (gap <= MAX_GAP_SECONDS) continue;
-      pushSection(sections, records, flags, start, lastLocked, activity.sport);
+      pushSection(sections, records, flags, start, lastLocked, activity.sport, resolved);
       start = -1;
       lastLocked = -1;
     }
-    if (start >= 0) pushSection(sections, records, flags, start, lastLocked, activity.sport);
+    if (start >= 0) pushSection(sections, records, flags, start, lastLocked, activity.sport, resolved);
     return sections;
   }
-  function detectHeartRateDisagreementSections(target, source, lockSections = []) {
+  function detectHeartRateDisagreementSections(target, source, lockSections = [], rules) {
+    const resolved = resolveDetectionRules(rules);
     const records = target.records ?? [];
-    const flags = records.map((record) => heartRatesDisagree(record, source.records ?? []));
+    const flags = records.map((record) => heartRatesDisagree(record, source.records ?? [], resolved));
     const sections = [];
     let start = -1;
     let lastDisagree = -1;
@@ -22817,11 +22854,13 @@
       if (start < 0) continue;
       const gap = (records[index].time - records[lastDisagree].time) / 1e3;
       if (gap <= MAX_GAP_SECONDS) continue;
-      pushDisagreementSections(sections, records, start, lastDisagree, lockSections, target.sport);
+      pushDisagreementSections(sections, records, start, lastDisagree, lockSections, target.sport, resolved);
       start = -1;
       lastDisagree = -1;
     }
-    if (start >= 0) pushDisagreementSections(sections, records, start, lastDisagree, lockSections, target.sport);
+    if (start >= 0) {
+      pushDisagreementSections(sections, records, start, lastDisagree, lockSections, target.sport, resolved);
+    }
     return sections;
   }
   function applyHeartRateFixes(targetRecords, donorRecords, suggestions, selectedIds) {
@@ -22855,7 +22894,8 @@
     }
     return null;
   }
-  function buildSuggestion({ id, lockedFile, section, lockedActivity, donorActivity }) {
+  function buildSuggestion({ id, lockedFile, section, lockedActivity, donorActivity, rules }) {
+    const resolved = resolveDetectionRules(rules);
     const donorSamples = samplesInRange(donorActivity.records, section.startMs, section.endMs);
     const donorHeartRates = donorSamples.map((record) => filledHeartRate(record)).filter(isPlausibleHeartRate);
     const donorLockRatio = lockRatio(donorSamples, donorActivity.sport);
@@ -22875,11 +22915,11 @@
       canReplace = false;
       reason = "The other file also looks cadence-locked in this section.";
     } else if (section.kind === "heart_rate_difference") {
-      if (delta == null || delta <= MIN_REPORT_DELTA_BPM) {
+      if (delta == null || delta <= resolved.hrDifferenceThresholdBpm) {
         canReplace = false;
         reason = "The other file's heart rate is too close to treat as a correction.";
       }
-    } else if (delta == null || delta < MIN_REPLACEMENT_DELTA_BPM) {
+    } else if (delta == null || delta < resolved.cadenceLockReplacementThresholdBpm) {
       canReplace = false;
       reason = "The other file's heart rate is too close to the locked values to treat as a correction.";
     }
@@ -22907,10 +22947,10 @@
       donorName: donorActivity.name ?? ""
     };
   }
-  function pushSection(sections, records, flags, start, end, sport) {
+  function pushSection(sections, records, flags, start, end, sport, rules) {
     const slice = records.slice(start, end + 1);
     const duration = (slice[slice.length - 1].time - slice[0].time) / 1e3;
-    if (duration < MIN_SECTION_SECONDS) return;
+    if (duration < rules.cadenceLockMinDurationSeconds) return;
     const lockedCount = flags.slice(start, end + 1).filter(Boolean).length;
     const lockedRatio = lockedCount / slice.length;
     if (lockedRatio < MIN_LOCKED_RATIO) return;
@@ -22930,12 +22970,12 @@
       sport
     });
   }
-  function pushDisagreementSections(sections, records, start, end, lockSections, sport) {
+  function pushDisagreementSections(sections, records, start, end, lockSections, sport, rules) {
     const pieces = subtractLockRanges(records, start, end, lockSections);
     for (const piece of pieces) {
       const slice = records.slice(piece.start, piece.end + 1);
       const duration = (slice[slice.length - 1].time - slice[0].time) / 1e3;
-      if (duration <= MIN_DISAGREEMENT_SECONDS) continue;
+      if (duration <= rules.hrDifferenceDurationSeconds) continue;
       sections.push({
         start: slice[0].timestamp,
         end: slice[slice.length - 1].timestamp,
@@ -22966,12 +23006,16 @@
     if (pieceStart <= end) pieces.push({ start: pieceStart, end });
     return pieces;
   }
-  function heartRatesDisagree(record, donorRecords) {
+  function heartRatesDisagree(record, donorRecords, rules) {
     const heartRate = filledHeartRate(record) ?? record.heartRate;
     if (!isPlausibleHeartRate(heartRate)) return false;
     const donor = nearestRecord(donorRecords, record.time);
     const donorHr = filledHeartRate(donor);
-    return isPlausibleHeartRate(donorHr) && Math.abs(heartRate - donorHr) > MIN_REPORT_DELTA_BPM;
+    return isPlausibleHeartRate(donorHr) && Math.abs(heartRate - donorHr) > rules.hrDifferenceThresholdBpm;
+  }
+  function finiteRule(value, fallback) {
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? number : fallback;
   }
   function cadenceTargets(cadence, sport) {
     const targets = [{ value: cadence, kind: "cadence" }];
@@ -23827,10 +23871,19 @@
   var modeButtons = [...document.querySelectorAll("[data-mode]")];
   var dropTitle = document.querySelector("#drop-title");
   var dropCopy = document.querySelector("#drop-copy");
+  var ruleControls = document.querySelector("#rule-controls");
+  var ruleInputs = {
+    hrDifferenceThresholdBpm: document.querySelector("#rule-hr-diff-bpm"),
+    hrDifferenceDurationSeconds: document.querySelector("#rule-hr-diff-seconds"),
+    cadenceLockMinDurationSeconds: document.querySelector("#rule-lock-seconds"),
+    cadenceLockListThresholdBpm: document.querySelector("#rule-lock-list-bpm"),
+    cadenceLockReplacementThresholdBpm: document.querySelector("#rule-lock-replace-bpm")
+  };
   var state = {
     mode: "convert",
     items: [],
-    compare: null
+    compare: null,
+    rules: { ...DEFAULT_DETECTION_RULES }
   };
   browseBtn.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", () => {
@@ -23860,6 +23913,24 @@
     button.addEventListener("click", () => {
       state.mode = button.dataset.mode;
       updateModeCopy();
+      render();
+    });
+  }
+  for (const [key, input] of Object.entries(ruleInputs)) {
+    input.addEventListener("change", async () => {
+      const next = Number(input.value);
+      if (!Number.isFinite(next) || next < 0) {
+        input.value = String(state.rules[key]);
+        return;
+      }
+      state.rules[key] = next;
+      input.value = String(next);
+      if (!state.compare) return;
+      state.compare.selected = /* @__PURE__ */ new Set();
+      state.compare.selectionReady = false;
+      setStatus("Updating sections\u2026");
+      await rebuildCompare();
+      setStatus("");
       render();
     });
   }
@@ -23961,7 +24032,7 @@
     const source = target === compare.first ? compare.second : compare.first;
     target.activity.name = target.name;
     source.activity.name = source.name;
-    const analysis = compareCadenceLock(target.activity, source.activity);
+    const analysis = compareCadenceLock(target.activity, source.activity, state.rules);
     const replaceableIds = analysis.suggestions.filter((suggestion) => suggestion.canReplace && suggestion.lockedFile === "target").map((suggestion) => suggestion.id);
     compare.analysis = analysis;
     compare.target = target;
@@ -23974,11 +24045,13 @@
   function pickDefaultTarget(first, second) {
     const firstLocks = compareCadenceLock(
       { ...first.activity, name: first.name },
-      { ...second.activity, name: second.name }
+      { ...second.activity, name: second.name },
+      state.rules
     ).targetSections.length;
     const secondLocks = compareCadenceLock(
       { ...second.activity, name: second.name },
-      { ...first.activity, name: first.name }
+      { ...first.activity, name: first.name },
+      state.rules
     ).targetSections.length;
     return secondLocks > firstLocks ? second : first;
   }
@@ -23989,6 +24062,8 @@
     for (const button of modeButtons) {
       button.classList.toggle("is-active", button.dataset.mode === state.mode);
     }
+    ruleControls.hidden = state.mode !== "fix";
+    syncRuleInputs();
     if (state.mode === "fix") {
       if (state.compare) results.appendChild(renderCompare(state.compare));
       return;
@@ -24049,7 +24124,7 @@
     }
     const sync = compare.sync;
     const targetSuggestions = analysis.suggestions.filter(
-      (item) => item.lockedFile === "target" && shouldReportCadenceLock(item)
+      (item) => item.lockedFile === "target" && shouldReportCadenceLock(item, state.rules)
     );
     card.appendChild(renderActivityChart(chartRows, {
       formatTime: formatDisplayTimestamp,
@@ -24076,7 +24151,7 @@
     if (targetSuggestions.length === 0) {
       const empty = document.createElement("p");
       empty.className = "empty";
-      empty.textContent = `No sections in ${compare.target.name} differ from ${compare.source.name} by more than 5 bpm for more than 10 seconds.`;
+      empty.textContent = `No sections in ${compare.target.name} differ from ${compare.source.name} by more than ${state.rules.hrDifferenceThresholdBpm} bpm for more than ${state.rules.hrDifferenceDurationSeconds} seconds.`;
       card.appendChild(empty);
       return card;
     }
@@ -24362,7 +24437,13 @@
   function uniqueColumns(columns) {
     return [...new Set(columns)];
   }
+  function syncRuleInputs() {
+    for (const [key, input] of Object.entries(ruleInputs)) {
+      input.value = String(state.rules[key]);
+    }
+  }
   function updateModeCopy() {
+    ruleControls.hidden = state.mode !== "fix";
     if (state.mode === "fix") {
       dropTitle.textContent = "Drop two .fit files here";
       dropCopy.textContent = "one recording with cadence lock, and one with better heart rate";

@@ -1,7 +1,12 @@
 import { convertFit, baseName, formatDisplayTimestamp } from "./convert.js";
 import { downloadText, toCsv } from "./csv.js";
 import { parseFitActivity } from "./parse-activity.js";
-import { applyHeartRateFixes, compareCadenceLock, shouldReportCadenceLock } from "./cadence-lock.js";
+import {
+  applyHeartRateFixes,
+  compareCadenceLock,
+  DEFAULT_DETECTION_RULES,
+  shouldReportCadenceLock,
+} from "./cadence-lock.js";
 import { renderActivityChart } from "./chart.js";
 import { syncActivityRows } from "./sync-activities.js";
 
@@ -15,11 +20,20 @@ const clearBtn = document.querySelector("#clear-btn");
 const modeButtons = [...document.querySelectorAll("[data-mode]")];
 const dropTitle = document.querySelector("#drop-title");
 const dropCopy = document.querySelector("#drop-copy");
+const ruleControls = document.querySelector("#rule-controls");
+const ruleInputs = {
+  hrDifferenceThresholdBpm: document.querySelector("#rule-hr-diff-bpm"),
+  hrDifferenceDurationSeconds: document.querySelector("#rule-hr-diff-seconds"),
+  cadenceLockMinDurationSeconds: document.querySelector("#rule-lock-seconds"),
+  cadenceLockListThresholdBpm: document.querySelector("#rule-lock-list-bpm"),
+  cadenceLockReplacementThresholdBpm: document.querySelector("#rule-lock-replace-bpm"),
+};
 
 const state = {
   mode: "convert",
   items: [],
   compare: null,
+  rules: { ...DEFAULT_DETECTION_RULES },
 };
 
 browseBtn.addEventListener("click", () => fileInput.click());
@@ -51,6 +65,25 @@ for (const button of modeButtons) {
   button.addEventListener("click", () => {
     state.mode = button.dataset.mode;
     updateModeCopy();
+    render();
+  });
+}
+
+for (const [key, input] of Object.entries(ruleInputs)) {
+  input.addEventListener("change", async () => {
+    const next = Number(input.value);
+    if (!Number.isFinite(next) || next < 0) {
+      input.value = String(state.rules[key]);
+      return;
+    }
+    state.rules[key] = next;
+    input.value = String(next);
+    if (!state.compare) return;
+    state.compare.selected = new Set();
+    state.compare.selectionReady = false;
+    setStatus("Updating sections…");
+    await rebuildCompare();
+    setStatus("");
     render();
   });
 }
@@ -165,7 +198,7 @@ async function rebuildCompare() {
   target.activity.name = target.name;
   source.activity.name = source.name;
 
-  const analysis = compareCadenceLock(target.activity, source.activity);
+  const analysis = compareCadenceLock(target.activity, source.activity, state.rules);
   const replaceableIds = analysis.suggestions
     .filter((suggestion) => suggestion.canReplace && suggestion.lockedFile === "target")
     .map((suggestion) => suggestion.id);
@@ -184,10 +217,12 @@ function pickDefaultTarget(first, second) {
   const firstLocks = compareCadenceLock(
     { ...first.activity, name: first.name },
     { ...second.activity, name: second.name },
+    state.rules,
   ).targetSections.length;
   const secondLocks = compareCadenceLock(
     { ...second.activity, name: second.name },
     { ...first.activity, name: first.name },
+    state.rules,
   ).targetSections.length;
   return secondLocks > firstLocks ? second : first;
 }
@@ -200,6 +235,8 @@ function render() {
   for (const button of modeButtons) {
     button.classList.toggle("is-active", button.dataset.mode === state.mode);
   }
+  ruleControls.hidden = state.mode !== "fix";
+  syncRuleInputs();
 
   if (state.mode === "fix") {
     if (state.compare) results.appendChild(renderCompare(state.compare));
@@ -267,7 +304,7 @@ function renderCompare(compare) {
   }
   const sync = compare.sync;
   const targetSuggestions = analysis.suggestions.filter(
-    (item) => item.lockedFile === "target" && shouldReportCadenceLock(item),
+    (item) => item.lockedFile === "target" && shouldReportCadenceLock(item, state.rules),
   );
   card.appendChild(renderActivityChart(chartRows, {
     formatTime: formatDisplayTimestamp,
@@ -298,7 +335,7 @@ function renderCompare(compare) {
   if (targetSuggestions.length === 0) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = `No sections in ${compare.target.name} differ from ${compare.source.name} by more than 5 bpm for more than 10 seconds.`;
+    empty.textContent = `No sections in ${compare.target.name} differ from ${compare.source.name} by more than ${state.rules.hrDifferenceThresholdBpm} bpm for more than ${state.rules.hrDifferenceDurationSeconds} seconds.`;
     card.appendChild(empty);
     return card;
   }
@@ -636,7 +673,14 @@ function uniqueColumns(columns) {
   return [...new Set(columns)];
 }
 
+function syncRuleInputs() {
+  for (const [key, input] of Object.entries(ruleInputs)) {
+    input.value = String(state.rules[key]);
+  }
+}
+
 function updateModeCopy() {
+  ruleControls.hidden = state.mode !== "fix";
   if (state.mode === "fix") {
     dropTitle.textContent = "Drop two .fit files here";
     dropCopy.textContent = "one recording with cadence lock, and one with better heart rate";

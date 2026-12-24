@@ -24,6 +24,33 @@
           <button class="mode is-active" type="button" data-mode="convert">Convert files</button>
           <button class="mode" type="button" data-mode="fix">Fix cadence lock</button>
         </div>
+        <div id="rule-controls" class="rule-controls" hidden>
+          <label>
+            Heart-rate difference threshold
+            <input id="rule-hr-diff-bpm" type="number" min="0" step="1" value="5" />
+            bpm
+          </label>
+          <label>
+            Heart-rate difference duration
+            <input id="rule-hr-diff-seconds" type="number" min="0" step="1" value="10" />
+            seconds
+          </label>
+          <label>
+            Cadence-lock minimum duration
+            <input id="rule-lock-seconds" type="number" min="0" step="1" value="20" />
+            seconds
+          </label>
+          <label>
+            Cadence-lock list threshold
+            <input id="rule-lock-list-bpm" type="number" min="0" step="1" value="5" />
+            bpm
+          </label>
+          <label>
+            Cadence-lock replacement threshold
+            <input id="rule-lock-replace-bpm" type="number" min="0" step="1" value="8" />
+            bpm
+          </label>
+        </div>
         <div id="dropzone" class="dropzone">
           <input id="file-input" type="file" accept=".fit,.FIT" multiple hidden />
           <p class="drop-title" id="drop-title">Drop .fit files here</p>
